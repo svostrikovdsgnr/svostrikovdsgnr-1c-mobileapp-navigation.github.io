@@ -74,10 +74,6 @@ export const titles = {
 export const defaults = ['menu', 'search', 'chat', 'alert'];
 export const sectionIds = Object.keys(sections);
 export const standard = [...defaults, 'home', ...sectionIds, 'windows', 'star', 'history', 'people', 'service', 'profile'];
-export const iconChoices = {
-  new: 'Плюс', brush: 'Кисть', building: 'Здание', school: 'Учеба', clip: 'Скрепка',
-  'add-circle': 'Плюс в круге', cart: 'Корзина', box: 'Коробка', medical: 'Медицина', cassette: 'Кассета'
-};
 
 export const tiles = [
   ['Задачи мне', 'Всего', '1', 'tasks', 'red'],

@@ -1,4 +1,5 @@
-import { defaults, sections, sectionIds, standard, titles, iconChoices } from './catalog.js';
+import { defaults, sections, sectionIds, standard, titles } from './catalog.js';
+import { iconChoices, legacyIcons } from './palette.js';
 
 const storageKey = 'navigation:1c:v1';
 export const commands = {};
@@ -25,10 +26,12 @@ export function loadSettings() {
     if (!saved) return settings;
     const known = new Set(standard);
     for (const entry of saved.custom ?? []) {
+      if (!entry || typeof entry.id !== 'string') continue;
+      const icon = Object.hasOwn(legacyIcons,entry.icon) ? legacyIcons[entry.icon] : entry.icon;
       if (Object.hasOwn(commands, entry.id) && !known.has(entry.id) &&
-          (!entry.icon || Object.hasOwn(iconChoices, entry.icon))) {
+          (!icon || (typeof icon === 'string' && Object.hasOwn(iconChoices, icon)))) {
         known.add(entry.id);
-        settings.custom.push(entry);
+        settings.custom.push({id:entry.id,icon});
       }
     }
     if (Array.isArray(saved.tabs) && allowed(saved.tabs) && saved.tabs.every(id => known.has(id))) {
@@ -45,7 +48,7 @@ export function saveSettings(settings) {
   } catch { return false; }
 }
 export function toggle(tabs, id) {
-  const next = tabs.includes(id) ? tabs.filter(other => other !== id) : [id, ...tabs];
+  const next = tabs.includes(id) ? tabs.filter(other => other !== id) : [...tabs, id];
   return allowed(next) ? next : tabs;
 }
 export function move(tabs, from, to) {
@@ -53,6 +56,17 @@ export function move(tabs, from, to) {
   const next = [...tabs];
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
+}
+// Поиск доступен на обоих уровнях «Еще», включая команды закрепленных разделов.
+export function searchMenu(query) {
+  const q = query.trim();
+  if (!q) return [];
+  return sectionIds.map(section => ({
+    section,
+    titleMatch: contains(label(section), q),
+    items: Object.keys(commands).filter(id =>
+      commands[id].section === section && contains(commands[id].name, q))
+  })).filter(result => result.titleMatch || result.items.length);
 }
 export function remainingSections(tabs) {
   return sectionIds.filter(id => !tabs.includes(id));

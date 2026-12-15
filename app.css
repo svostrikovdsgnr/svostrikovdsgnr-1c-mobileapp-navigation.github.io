@@ -58,12 +58,16 @@ h1,.text,.caption { overflow: hidden; white-space: nowrap; text-overflow: ellips
 h1,.text { flex: 1; min-width: 0; }
 hr { margin: 12px 0 11px; border: none; height: 1px; background: var(--border); }
 mark { background: transparent; font-weight: 700; color: #004da1; }
+/* Высота окна под управлением CSS, клавиатура учитывается отдельно. */
+:root { --window: 100dvh; }
+:root.standalone { --window: 100vh; --bottom: 0px; background: white; }
+@media (max-width: 480px) { :root { background: white; } }
 #app,#notice {
-  position: fixed;
+  position: absolute;
   inset: var(--offset,0px) 0 auto;
   margin-inline: auto;
   width: min(100%, 480px);
-  height: var(--height,100dvh);
+  height: var(--height,var(--window,100vh));
 }
 #app { background: white; overflow: hidden; }
 .page,.sheet {
@@ -72,7 +76,15 @@ mark { background: transparent; font-weight: 700; color: #004da1; }
   padding-inline: env(safe-area-inset-left,0) env(safe-area-inset-right,0);
   height: 100%;
 }
-.page { padding-top: var(--top); }
+.topbar {
+  position: sticky;
+  top: 0;
+  flex: none;
+  padding-top: var(--top);
+  background-color: #fff;
+  z-index: 1;
+}
+.topbar > .searchbar:first-child { margin-block: 0; }
 header { padding: 0 10px; display: flex; align-items: center; min-height: 40px; }
 header h1 { padding: 0 6px; }
 header .tool+h1 { padding-left: 0; margin-left: -2px; }
@@ -238,6 +250,7 @@ nav.compact { height: calc(48px + var(--bottom)); }
 .number img { position: absolute; }
 
 .shade {
+  z-index: 2;
   position: absolute;
   inset: 0;
   background: #40404099;
@@ -295,7 +308,22 @@ footer {
 .preview { height: 56px; padding: 0; margin-top: 4px; background: transparent; pointer-events: none; }
 .preview.compact { height: 48px; }
 .preview .caption { max-width: calc(100% - 6px); }
+.order main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
 .order main h2 { margin-bottom: 8px; }
+.order main > :not(.available) { flex-shrink: 0; }
+.available {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 16px;
+  flex: 1;
+}
+.order main hr { width: 100%; }
 .option { display: flex; align-items: center; background: white; transition: transform .15s ease-out; position: relative; }
 .option.moving { z-index: 1; border-radius: 12px; box-shadow: 0 4px 20px #0002; transition: none; }
 .choice { flex: 1; gap: 8px; }
@@ -313,9 +341,31 @@ footer {
 .select.placeholder { color: var(--muted); }
 .add h2 + p { margin: 8px 0; }
 .sample { height: 88px; }
-.palette { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; margin-bottom: 32px; }
+.shade.picker { padding-top: 0; }
+.sheet.icons {
+  max-height: 100%;
+  height: min(100%, calc(532px + var(--bottom)));
+  padding: 0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);
+  transition: height .22s ease-out, border-radius .22s;
+}
+.sheet.icons.expanded { height: 100%; border-radius: 0; }
+.sheet.icons.resizing { transition: none; }
+.sheet-head {
+  flex-shrink: 0;
+  padding-top: 0;
+  touch-action: none;
+}
+.icons.expanded .sheet-head { padding-top: var(--top); }
+.sheet-head header { margin-bottom: 8px; }
+.sheet-head h1 { overflow: visible; white-space: normal; }
+.pull { display: grid; place-items: center; height: 24px; width: 100%; cursor: ns-resize; touch-action: none; }
+.pull span { width: 36px; height: 4px; border-radius: 3px; background: var(--border); }
+.icons .sheet-body { flex: 1; padding-bottom: 12px; }
+.icons footer { padding-bottom: calc(16px + var(--bottom)); }
+.palette { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
 .palette button { height: 58px; display: grid; place-items: center; }
 .palette [aria-pressed="true"] { background: var(--surface); }
+#notice:empty { display: none; }
 #notice {
   pointer-events: none;
   display: flex;
@@ -346,9 +396,27 @@ footer {
 @media (max-width: 340px) {
   .tile { padding-inline: 6px; }
   .tile img { width: 32px; height: 32px; }
-  .large-title,.order header h1 { white-space: normal; line-height: 22px; }
+  .large-title { white-space: normal; line-height: 22px; }
   .large-title { margin-top: 0; }
   .order .tool { width: 38px; }
+}
+.keyboard .order footer { display: none; }
+#app { container-type: size; }
+@container (max-height: 600px) {
+  .icons .sheet-head { padding-top: var(--top); }
+}
+@container (max-height: 525px) {
+  .order main { padding-top: 4px; }
+  .order .option,.order .choice,.order .grip { min-height: 36px; height: 36px; }
+  .order .choice { padding-block: 6px; }
+  .order main hr { margin-block: 6px; }
+  .order main h2 { margin-bottom: 4px; }
+}
+@container (max-height: 395px) {
+  .order footer { display: flex; gap: 6px; }
+  .order footer .wide { flex: 1; margin: 0; font-size: 13px; line-height: 16px; }
+  .order footer .secondary { flex: 1.6; }
+  .order:has(input:focus) footer { display: none; }
 }
 @media (max-height: 520px) {
   .sheet { max-height: 100%; }

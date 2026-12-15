@@ -1,6 +1,7 @@
-import { sections, sectionIds, titles, standard, defaults, iconChoices, tiles } from './catalog.js';
+import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
+import { iconGroups, iconChoices } from './palette.js';
 import { loadSettings, saveSettings, toggle, move, label, commands, commandId, remainingSections,
-  overflow, normalize, contains, matches, allowed } from './navigation.js';
+  overflow, searchMenu, normalize, contains, matches, allowed } from './navigation.js';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -24,6 +25,7 @@ const img = (name, cls = '') => {
 const action = (act, content, cls='', attrs='') =>
   `<button type="button" data-act="${act}" class="${cls}" ${attrs}>${content}</button>`;
 const tool = (icon, name, act) => action(act, img(icon), 'tool', `aria-label="${name}"`);
+const placeholderTool = (icon, name) => `<button type="button" class="tool" aria-label="${name}" disabled>${img(icon)}</button>`;
 const close = () => tool('close','Закрыть','back');
 const back = () => tool('back','Назад','back');
 const arrow = img('right');
@@ -104,8 +106,15 @@ function sectionRows(id, q) {
 function sectionMenu(sheet=false) {
   const ids = remainingSections(settings.tabs);
   if (sheet && !settings.tabs.includes('home')) ids.unshift('home');
-  return join(ids, id=> contains(label(id),current().q || '') || sheet
-    ? row('open:'+id, sheet?label(id):highlighted(label(id)),id,!sheet) : '');
+  if (!sheet && current().q?.trim()) {
+    return join(searchMenu(current().q), ({section, titleMatch, items}) => {
+      const title = row('open:'+section,highlighted(label(section)),section,true);
+      const results = join(items,id=>row('command:'+id,highlighted(label(id))));
+      if (titleMatch) return '<section>'+title+results+'</section>';
+      return group(label(section),results);
+    });
+  }
+  return join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
 function more(q) {
   if (q.trim()) return sectionMenu();
@@ -151,8 +160,9 @@ function orderRows(page) {
       `aria-label="Переместить ${label(id)}" title="Перетащите или нажмите для выбора позиции"`):'';
     return `<div class="option" data-item="${id}">${choice}${grip}</div>`;
   };
-  return `<h2>Выберите от 1 до 4 пунктов</h2><div class="chosen">${join(selected,renderItem)}</div>` +
-    (available.length ? rule + join(available,renderItem) : page.q && !selected.some(searchMatch) ? rule+empty:'');
+  const results = available.length ? join(available,renderItem) : page.q && !selected.some(searchMatch) ? empty : '';
+  return `<h2>Выберите от 1 до 4 пунктов</h2><div class="chosen">${join(selected,renderItem)}</div>
+    ${rule}<div class="available" role="region" aria-label="Доступные пункты">${results}</div>`;
 }
 function labelOptions(page) {
   return `<h2>Вы можете настроить отображение подписей у нижнего меню приложения</h2>` +
@@ -207,19 +217,27 @@ function sheetContent(layer) {
       const [title,names]=Object.entries(sections[layer.section])[layer.index];
       return heading(title) + join(names,(name,i)=>row('pickCommand:'+commandId(layer.section,layer.index,i),name));
     }
-    case 'icons': {
-      const keys=Object.keys(iconChoices);
-      const palette=[...keys,...keys.slice(5),...keys.slice(5),...keys.slice(5)];
-      return heading('Выберите иконку для раздела',true) +
-        `<div class="palette">${join(palette,(name,i)=>action('icon:'+i,img(name),'card',
-          `aria-pressed="${layer.index===i}" aria-label="${iconChoices[name]}"`))}</div>` +
-        primary('choose','Выбрать',!!layer.icon);
-    }
     case 'position': return heading('Переместить пункт',true) +
       join(current().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
   }
 }
+function iconSheet(layer) {
+  const groups = join(iconGroups, ([title, items]) => {
+    const buttons = join(Object.entries(items), ([id, name]) =>
+      action('icon:'+id,img(id),'card',`aria-pressed="${layer.icon===id}" aria-label="${name}"`));
+    return group(title, `<div class="palette">${buttons}</div>`);
+  });
+  return `<div class="shade picker"><div class="sheet icons" role="dialog" aria-modal="true" aria-label="Выберите иконку для раздела">
+    <div class="sheet-head">
+      ${action('expand','<span></span>','pull','aria-expanded="false" aria-label="Развернуть на весь экран"')}
+      ${header('Выберите иконку для раздела')}
+    </div>
+    <div class="sheet-body">${groups}</div>
+    <footer>${primary('choose','Выбрать',!!layer.icon)}</footer>
+  </div></div>`;
+}
 function overlay(layer) {
+  if (layer.key==='icons') return iconSheet(layer);
   if (layer.key==='confirm') {
     return `<div class="shade center"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="Применение изменений">
       <h2>Применение изменений</h2><p>Для применения нового варианта нижнего меню требуется выполнить перезапуск</p>
@@ -253,17 +271,17 @@ function toolbar(page) {
   const dots=tool('dots','Дополнительные действия','open:service');
   const find=tool('magnifier','Поиск','startSearch');
   if (page.search) return searchBar('Поиск',true);
-  if (key==='home') return header(titles.home,'',gear+dots);
+  if (key==='home') return header(titles.home,'',placeholderTool('gear','Настройки')+placeholderTool('dots','Еще'));
   if (key==='list' || key==='add') {
     const tools=key==='list' ? find+tool('today','Календарь','demo')+dots : '';
     return header('',close(),tools)+`<h1 class="large-title">${page.title||titlesByScreen.add}</h1>`;
   }
-  if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new'));
+  if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new')+placeholderTool('dots','Еще'));
   if (key==='chat') return header(titles.chat,close(),find+gear) + searchBar('Поиск по темам и пользователям',false,true);
   if (sections[key]) return header(label(key),page.nested?back():close(),gear)+searchBar('Поиск по разделу');
-  if (key==='menu') return header('Меню',back())+searchBar('Поиск по разделам');
+  if (key==='menu') return header('Меню',back())+searchBar('Поиск по разделам и пунктам');
   if (key==='search') return header('Поиск') + searchBar('Поиск');
-  return header(titlesByScreen[key] || label(key)) + (key==='more' && !settings.tabs.includes('menu')?searchBar('Поиск по разделам'):'');
+  return header(titlesByScreen[key] || label(key)) + (key==='more' && !settings.tabs.includes('menu')?searchBar('Поиск по разделам и пунктам'):'');
 }
 function flash(title, detail='') {
   clearTimeout(timer);
@@ -273,8 +291,9 @@ function flash(title, detail='') {
 function save() {
   if (!saveSettings(settings)) flash('Настройки действуют до закрытия страницы');
 }
+const scrollArea = () => app.querySelector('.available') || app.querySelector('main');
 function rememberScroll() {
-  const main=app.querySelector('main');
+  const main=scrollArea();
   if (main) current().scroll=main.scrollTop;
 }
 function render(focus=false) {
@@ -286,16 +305,20 @@ function render(focus=false) {
   const bottom=editing ? `<footer>${footer(page)}</footer>` : tabs(page.active);
   document.title=page.title || label(key) || titlesByScreen[key];
   app.innerHTML=`<div class="page ${key}" ${layer?'inert':''}>
-    ${toolbar(page)}<main>${body(page)}</main>${fab}${bottom}</div>` + (layer ? overlay(layer):'');
+    <div class="topbar">${toolbar(page)}</div><main>${body(page)}</main>${fab}${bottom}</div>` + (layer ? overlay(layer):'');
+  resize();
   const input=app.querySelector('input');
   if (input) {
     input.value=page.q || '';
     if (focus) input.focus({preventScroll:true});
   }
-  app.querySelector('main').scrollTop=page.scroll || 0;
+  scrollArea().scrollTop=page.scroll || 0;
   if (layer) {
     const sheet=app.querySelector('.sheet-body');
     if (sheet) sheet.scrollTop=layer.scroll || 0;
+    if (layer.key==='icons') {
+      sheet.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
+    }
     app.querySelector('.shade button')?.focus({preventScroll:true});
   }
 }
@@ -333,7 +356,8 @@ function openItem(id) {
     return show('menu');
   }
   if (id==='service'||id==='people') return show(id);
-  const nested=['menu','more'].includes(current().key) && !settings.tabs.includes('menu') && !!sections[id] && !settings.tabs.includes(id);
+  const nested=['menu','more'].includes(current().key) && !settings.tabs.includes('menu')
+    && !!sections[id] && (!settings.tabs.includes(id) || !!current().q?.trim());
   const active=settings.tabs.includes(id) ? id :
     (id==='more' || nested || current().key==='more' || id==='menu')?'more':null;
   if (id===current().key || current().pin===id) {
@@ -359,8 +383,8 @@ function openItem(id) {
 }
 function updateOrder(draft) {
   const page=current();
+  rememberScroll();
   page.draft=draft;
-  page.scroll=0;
   render();
 }
 function dispatch(act) {
@@ -419,13 +443,12 @@ function dispatch(act) {
       layers=[];
       return render();
     case 'icons':
-      return show('icons',{icon:page.icon,index:Object.keys(iconChoices).indexOf(page.icon)});
+      return show('icons',{icon:page.icon});
+    case 'expand': return setExpanded(!top().expanded);
     case 'icon': {
-      const index=Number(arg);
-      const keys=Object.keys(iconChoices);
-      top().index=index;
-      top().icon=keys[index<10?index:5+index%5];
-      app.querySelectorAll('.palette button').forEach((button,i)=>button.setAttribute('aria-pressed',index===i));
+      top().icon=arg;
+      app.querySelector('.palette [aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+      app.querySelector('[data-act="icon:'+arg+'"]').setAttribute('aria-pressed','true');
       app.querySelector('.icons .wide').disabled=false;
       return;
     }
@@ -449,7 +472,7 @@ app.addEventListener('input',event=>{
   page.q=event.target.value;
   const main=app.querySelector('main');
   main.innerHTML=body(page);
-  main.scrollTop=page.scroll=0;
+  scrollArea().scrollTop=page.scroll=0;
 });
 app.addEventListener('submit',event=>event.preventDefault());
 app.addEventListener('keydown',event=>{
@@ -481,24 +504,47 @@ app.addEventListener('click',event=>{
 });
 
 // Перемещение с захватом указателя поддерживает касание, перо и мышь.
+function setExpanded(expanded) {
+  const sheet=app.querySelector('.icons');
+  if (!sheet) return;
+  top().expanded=expanded;
+  sheet.classList.toggle('expanded',expanded);
+  sheet.style.removeProperty('height');
+  sheet.classList.remove('resizing');
+  const pull=sheet.querySelector('.pull');
+  pull.setAttribute('aria-expanded',expanded);
+  pull.setAttribute('aria-label',expanded?'Свернуть':'Развернуть на весь экран');
+}
 let drag;
 app.addEventListener('pointerdown',event=>{
   ignoreClick=false;
   if (!event.isPrimary || event.button!==0) return;
   const grip=event.target.closest('.grip');
+  const handle=event.target.closest('.sheet-head');
   const sheet=event.target.closest('.sheet-body');
-  if (grip) {
+  if (handle && !event.target.closest('.tool')) {
+    const picker=handle.parentElement;
+    drag={picker,y:event.clientY,height:picker.offsetHeight,id:event.pointerId};
+    event.target.setPointerCapture(event.pointerId);
+  } else if (grip) {
     const row=grip.parentElement;
     const from=current().draft.indexOf(row.dataset.item);
     drag={row,from,to:from,y:event.clientY,height:row.offsetHeight,id:event.pointerId};
     grip.setPointerCapture(event.pointerId);
-  } else if (sheet && sheet.scrollTop===0) {
+  } else if (sheet && !sheet.closest(".icons") && sheet.scrollTop===0) {
     drag={sheet,y:event.clientY,id:event.pointerId};
   }
 });
 app.addEventListener('pointermove',event=>{
   if (event.pointerId!==drag?.id) return;
   const diff=event.clientY-drag.y;
+  if (drag.picker) {
+    if (Math.abs(diff)<4 && !drag.moved) return;
+    drag.moved=true;
+    drag.picker.classList.add('resizing');
+    drag.picker.style.height=Math.max(200,drag.height-diff)+'px';
+    return;
+  }
   if (drag.sheet) {
     drag.dismiss=diff>70 && drag.sheet.scrollTop===0;
     return;
@@ -516,10 +562,15 @@ app.addEventListener('pointermove',event=>{
 });
 function endDrag(event) {
   if (event.pointerId!==drag?.id) return;
-  const {moved,from,to,dismiss}=drag;
+  const {moved,from,to,dismiss,picker,y}=drag;
   drag=null;
   if (!moved && !dismiss) return;
   ignoreClick=true;
+  if (picker) {
+    const distance=event.type==='pointercancel'?0:event.clientY-y;
+    if (distance>90 && !top().expanded) return goBack();
+    return setExpanded(Math.abs(distance)>30?distance<0:!!top().expanded);
+  }
   if (event.type==='pointercancel') return render();
   if (dismiss) {
     layers=[];
@@ -540,6 +591,17 @@ app.addEventListener('touchstart',event=>{
 app.addEventListener('touchend',event=>{
   if (!sheetTouch || !sheetTouch.sheet.isConnected) return;
   const {clientX,clientY}=event.changedTouches[0];
+  if (sheetTouch.sheet.closest('.icons')) {
+    if (Math.abs(clientX-sheetTouch.x)<65) {
+      if (sheetTouch.y-clientY>55 && !top().expanded) setExpanded(true);
+      else if (clientY-sheetTouch.y>75 && sheetTouch.sheet.scrollTop<=0) {
+        if (top().expanded) setExpanded(false);
+        else goBack();
+      }
+    }
+    sheetTouch=null;
+    return;
+  }
   if (clientY-sheetTouch.y>75 && Math.abs(clientX-sheetTouch.x)<55 && sheetTouch.sheet.scrollTop<=0) {
     layers=[];
     render();
@@ -559,15 +621,30 @@ window.addEventListener('popstate',()=>{
   goBack();
   if (stack.length>1 || layers.length) interceptBack();
 });
+// В установленном приложении visualViewport может быть ниже окна на высоту
+// статус-бара. Используем его размеры только при открытой клавиатуре.
+const root = document.documentElement;
+const standalone = matchMedia('(display-mode: standalone)');
 function resize() {
-  const viewport=window.visualViewport;
-  if (viewport) {
-    document.documentElement.style.setProperty('--height',viewport.height+'px');
-    document.documentElement.style.setProperty('--offset',viewport.offsetTop+'px');
+  const viewport = window.visualViewport;
+  root.classList.toggle('standalone', standalone.matches || navigator.standalone === true);
+  const keyboard = document.activeElement?.matches('input') && viewport &&
+    viewport.scale === 1 && viewport.height < root.clientHeight - 100;
+  if (keyboard) {
+    root.style.setProperty('--height', viewport.height+'px');
+    root.style.setProperty('--offset', viewport.offsetTop+'px');
+  } else {
+    root.style.removeProperty('--height');
+    root.style.removeProperty('--offset');
   }
+  root.classList.toggle('keyboard', !!keyboard);
 }
+standalone.addEventListener('change',resize);
+window.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('scroll',resize);
+document.addEventListener('focusin',resize);
+document.addEventListener('focusout',()=>requestAnimationFrame(resize));
 resize();
 home();
 if ('serviceWorker' in navigator) {
