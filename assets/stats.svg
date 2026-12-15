@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="android_cell_4_bar">
+<mask id="mask0_0_336" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
+<rect id="Bounding box" width="40" height="40" fill="#D9D9D9"/>
+</mask>
+<g mask="url(#mask0_0_336)">
+<path id="android_cell_4_bar_2" d="M4.5 33.3333V20.5H8.66667V33.3333H4.5ZM32.3333 33.3333V6.70832H36.5V33.3333H32.3333Z" fill="#6E6E6E"/>
+<g id="android_cell_4_bar_3">
+<path d="M13.7917 16.2083V33.3333H17.9583V16.2083H13.7917Z" fill="#6E6E6E"/>
+<path d="M23.0417 11.875V33.3333H27.2083V11.875H23.0417Z" fill="#6E6E6E"/>
+</g>
+</g>
+</g>
+</svg>

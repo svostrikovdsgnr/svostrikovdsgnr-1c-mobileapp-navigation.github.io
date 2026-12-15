@@ -1,0 +1,69 @@
+import { defaults, sections, sectionIds, standard, titles, iconChoices } from './catalog.js';
+
+const storageKey = 'navigation:1c:v1';
+export const commands = {};
+for (const section of sectionIds) {
+  Object.entries(sections[section]).forEach(([group, names], groupIndex) => {
+    names.forEach((name, index) => {
+      commands[commandId(section, groupIndex, index)] = { section, group, name };
+    });
+  });
+}
+export function commandId(section, groupIndex, index) {
+  return `item-${section}-${groupIndex}-${index}`;
+}
+export const label = id => commands[id]?.name ?? titles[id];
+export const matches = (a, b) => a.join() === b.join();
+export const normalize = value => value.toLowerCase().replaceAll('ё', 'е');
+export const contains = (name, q) => normalize(name).includes(normalize(q.trim()));
+export const allowed = ids => ids.length >= 1 && ids.length <= 4 && new Set(ids).size === ids.length;
+
+export function loadSettings() {
+  const settings = { tabs: [...defaults], labels: true, custom: [] };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!saved) return settings;
+    const known = new Set(standard);
+    for (const entry of saved.custom ?? []) {
+      if (Object.hasOwn(commands, entry.id) && !known.has(entry.id) &&
+          (!entry.icon || Object.hasOwn(iconChoices, entry.icon))) {
+        known.add(entry.id);
+        settings.custom.push(entry);
+      }
+    }
+    if (Array.isArray(saved.tabs) && allowed(saved.tabs) && saved.tabs.every(id => known.has(id))) {
+      settings.tabs = saved.tabs;
+    }
+    settings.labels = saved.labels !== false;
+  } catch { /* Хранилище недоступно или содержит устаревшие данные. */ }
+  return settings;
+}
+export function saveSettings(settings) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(settings));
+    return true;
+  } catch { return false; }
+}
+export function toggle(tabs, id) {
+  const next = tabs.includes(id) ? tabs.filter(other => other !== id) : [id, ...tabs];
+  return allowed(next) ? next : tabs;
+}
+export function move(tabs, from, to) {
+  if (to < 0 || to >= tabs.length || from === to) return tabs;
+  const next = [...tabs];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+export function remainingSections(tabs) {
+  return sectionIds.filter(id => !tabs.includes(id));
+}
+export function overflow(tabs) {
+  const items = tabs.includes('menu') ? [] : ['menu'];
+  const hidden = defaults.slice(1).filter(id => !tabs.includes(id));
+  const actions = items.length
+    ? ['windows', ...hidden, 'history', 'star', 'people']
+    : [...hidden, 'windows', 'star', 'history', 'people'];
+  // В сгруппированном меню разделы остаются доступны и без собственных вкладок.
+  return [items, actions, ['service', 'exit'], ['profile']]
+    .map(group => group.filter(id => !tabs.includes(id))).filter(group => group.length);
+}
