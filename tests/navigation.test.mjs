@@ -1,3 +1,5 @@
+import { groups, loadPreferences, savePreferences, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
+import { important } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, sectionIds, standard } from '../catalog.js';
@@ -5,7 +7,7 @@ import { commands, toggle, move, searchMenu, allowed, overflow, remainingSection
 
 test('В каталоге сохранены все разделы, в том числе одноименные команды', () => {
   assert.equal(sectionIds.length, 6);
-  assert.equal(Object.keys(commands).length, 132);
+  assert.equal(Object.keys(commands).length, 133);
   assert.equal(commands['item-main-0-9'].name, 'Мои отчеты');
   assert.equal(commands['item-docs-0-2'].name, 'Мои документы');
   assert.equal(commands['item-time-0-0'].name, 'Мои отчеты');
@@ -80,5 +82,72 @@ test('В выборе иконок пять групп и два вида плю
   assert(iconChoices['add-circle'] && iconChoices.new);
   for (const key of Object.keys(iconChoices)) {
     assert(statSync(new URL('../assets/'+key+'.svg',import.meta.url)).size>0, key);
+  }
+});
+
+test('Вставка видеозвонка сохраняет прежние идентификаторы команд', () => {
+  const ids=groups('main')[0].ids;
+  assert.equal(ids.length,22);
+  assert.equal(commands[ids[14]].name,'Начать видеозвонок (распознавание речи)');
+  assert.equal(commands['item-main-0-14'].name,'Бронирование помещений');
+  assert.equal(commands['item-main-0-20'].name,'Форум');
+  assert.equal(new Set(ids).size,ids.length);
+});
+
+test('Скрытие действует на карточки и поиск только в выбранном разделе', () => {
+  const state=loadPreferences();
+  const id='item-main-0-6';
+  state.pins.main=[{id,color:'Желтый'}];
+  state.hidden=[id];
+  assert.deepEqual(visiblePins(state,'main'),[]);
+  const found=searchMenu('мои документы',state.hidden).flatMap(item=>item.items);
+  assert(!found.includes(id));
+  assert(found.includes('item-docs-0-2'));
+  state.hidden=[];
+  assert.equal(visiblePins(state,'main')[0].color,'Желтый');
+});
+
+test('Важные пункты дублируются в сетке до четырех, затем в карусели', () => {
+  const state=loadPreferences();
+  assert.equal(important(state,'main'),'');
+  state.pins.main=groups('main')[0].ids.slice(0,4).map(id=>({id,color:'Красный'}));
+  assert.doesNotMatch(important(state,'main'),/carousel/);
+  state.pins.main.push({id:'item-main-0-4',color:'Синий'});
+  assert.match(important(state,'main'),/carousel/);
+  assert.equal(important(state,'team'),'');
+});
+
+test('Порядок избранного и закрепления не изменяют карточки разделов', () => {
+  const state=loadPreferences();
+  reorderFavorites(state,['email','reports','task']);
+  toggleFavorite(state,'task');
+  assert.deepEqual(favoriteOrder(state),['task','email','reports']);
+  toggleFavorite(state,'reports');
+  assert.deepEqual(favoriteOrder(state),['reports','task','email']);
+  toggleFavorite(state,'reports');
+  toggleFavorite(state,'task');
+  assert.deepEqual(favoriteOrder(state),['email','reports','task']);
+  assert.deepEqual(state.pins.main,[]);
+});
+
+test('Хранилище сохраняет настройки и отбрасывает некорректные закрепления', () => {
+  const prev=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const values=new Map();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>values.get(key), setItem:(key,value)=>values.set(key,value)
+  }});
+  try {
+    const state=loadPreferences();
+    state.pins.main=[{id:'item-main-0-8',color:'Голубой'}];
+    state.hidden=['item-main-0-7'];
+    toggleFavorite(state,'task');
+    assert(savePreferences(state));
+    assert.deepEqual(loadPreferences(),state);
+    state.pins.main.push({id:'item-docs-0-1',color:'Красный'},{id:'item-main-0-2',color:'нет'});
+    savePreferences(state);
+    assert.equal(loadPreferences().pins.main.length,1);
+  } finally {
+    if (prev) Object.defineProperty(globalThis,'localStorage',prev);
+    else delete globalThis.localStorage;
   }
 });

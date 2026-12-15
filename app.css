@@ -61,6 +61,12 @@ mark { background: transparent; font-weight: 700; color: #004da1; }
 /* Высота окна под управлением CSS, клавиатура учитывается отдельно. */
 :root { --window: 100dvh; }
 :root.standalone { --window: 100vh; --bottom: 0px; background: white; }
+:root.ios.standalone {
+  --top: calc(env(safe-area-inset-top, 0px) + 10px);
+  --bottom: 20px;
+}
+:root.ios.keyboard { --bottom: 0px; }
+.ios.keyboard .page > nav, .ios.keyboard .page > .fab { display: none; }
 @media (max-width: 480px) { :root { background: white; } }
 #app,#notice {
   position: absolute;
@@ -77,8 +83,7 @@ mark { background: transparent; font-weight: 700; color: #004da1; }
   height: 100%;
 }
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   flex: none;
   padding-top: var(--top);
   background-color: #fff;
@@ -430,4 +435,74 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+
+/* Окна и избранное */
+.window-row { display: flex; align-items: center; }
+.window-row .row,.star .option .row { flex: 1; }
+.window-row .tool,.star .grip { margin-right: -6px; }
+.window-row .tool img { width: 20px; height: 20px; }
+.sheet.star > header { padding-block: 16px 6px; }
+.star .searchbar { margin: 0 16px 18px; }
+.star .sheet-body { min-height: 0; }
+.star .option { margin-left: -6px; }
+.star .option .row { padding-left: 0; }
+.pin-tool { display: grid; place-items: center; width: 40px; height: 44px; margin-left: -4px; margin-right: 2px; }
+.star .grip img { filter: brightness(.72); }
+.sheet.sectionSettings .text,.sheet.pinItems .text { white-space: normal; }
+.sheet.pinItems .row { height: auto; }
+
+/* Настройка раздела */
+.visibility .row,.pins .row,.pinOrder .option { min-height: 56px; padding: 10px 4px; gap: 8px; }
+.pinOrder .option { min-height: 60px; padding-block: 8px; }
+.pinOrder .option .grip { margin-right: -10px; }
+.visibility small,.pins small,.pinOrder small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 12px;
+}
+.pinEdit main,.visibility main,.pins main,.pinOrder main { padding-top: 10px; }
+.pins h2,.pinOrder h2 { margin-bottom: 8px; }
+.pinOrder .large-title,.pinEdit .large-title,.visibility .large-title {
+  white-space: normal;
+  line-height: 28px;
+  padding-block: 6px;
+}
+.hint,.pinEdit .field p { font-size: 14px; line-height: 20px; color: var(--muted); }
+.bulk { padding-inline: 6px; }
+.visibilityEdit section .text { white-space: nowrap; }
+.visibilityEdit hr { margin-block: 20px 16px; }
+.visibilityEdit .row { padding-right: 6px; }
+.pinEdit .field { margin-bottom: 16px; }
+.pinEdit .field p::before { content: '*'; color: #ff3e33; margin-right: 2px; }
+.swatch { width: 20px; height: 20px; flex: none; border-radius: 8px; }
+.pinEdit h2 { margin-bottom: 8px; }
+.danger { display: flex; align-items: center; justify-content: center; gap: 8px; color: #a11810; }
+.important { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.important.carousel {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  margin-inline: -16px;
+  padding-inline: 16px;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px;
+  scrollbar-width: none;
+}
+.important-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: 16px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.important-card span { display: block; margin-bottom: 4px; color: #66666e; }
+button.important-card:active { filter: brightness(.95); }
+.carousel .important-card { flex: 0 0 140px; scroll-snap-align: start; }
+section:has(.important) + section { margin-top: 16px; }
 

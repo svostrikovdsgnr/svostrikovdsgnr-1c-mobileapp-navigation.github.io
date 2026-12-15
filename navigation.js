@@ -11,6 +11,12 @@ for (const section of sectionIds) {
   });
 }
 export function commandId(section, groupIndex, index) {
+  // В v3 на позиции 14 начинались сохраненные команды от «Бронирование помещений».
+  // Новая строка в середине списка не должна менять их идентификаторы в нижнем меню.
+  if (section==='main' && groupIndex===0 && index>=14) {
+    if (index===14) return 'item-main-video';
+    index--;
+  }
   return `item-${section}-${groupIndex}-${index}`;
 }
 export const label = id => commands[id]?.name ?? titles[id];
@@ -58,14 +64,14 @@ export function move(tabs, from, to) {
   return next;
 }
 // Поиск доступен на обоих уровнях «Еще», включая команды закрепленных разделов.
-export function searchMenu(query) {
+export function searchMenu(query, hidden=[]) {
   const q = query.trim();
   if (!q) return [];
   return sectionIds.map(section => ({
     section,
     titleMatch: contains(label(section), q),
     items: Object.keys(commands).filter(id =>
-      commands[id].section === section && contains(commands[id].name, q))
+      commands[id].section === section && !hidden.includes(id) && contains(commands[id].name, q))
   })).filter(result => result.titleMatch || result.items.length);
 }
 export function remainingSections(tabs) {
