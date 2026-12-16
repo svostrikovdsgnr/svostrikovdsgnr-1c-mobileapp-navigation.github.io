@@ -1,5 +1,5 @@
 import { groups, loadPreferences, savePreferences, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
-import { important } from '../section-ui.js';
+import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, sectionIds, standard } from '../catalog.js';
@@ -150,4 +150,31 @@ test('Хранилище сохраняет настройки и отбрасы
     if (prev) Object.defineProperty(globalThis,'localStorage',prev);
     else delete globalThis.localStorage;
   }
+});
+
+test('Общие карточки следуют порядку закрепления и исчезают после открепления', () => {
+  const state=loadPreferences();
+  const fav=state.menuFavorites;
+  assert.equal(favoriteOrder(fav).length,9);
+  assert.equal(menuImportant(fav),'');
+  const ids=['reports','task','daily','email','contact'];
+  for (const id of ids) toggleFavorite(fav,id,true);
+  assert.deepEqual(favoriteOrder(fav).slice(0,5),ids);
+  assert.match(menuImportant(fav),/carousel/);
+  toggleFavorite(fav,'task',true);
+  assert.doesNotMatch(menuImportant(fav),/carousel|favorite:task"/);
+  reorderFavorites(fav,['email',...favoriteOrder(fav).filter(id=>id!=='email')]);
+  assert.equal(fav.pinned[0],'email');
+  assert.deepEqual(state.pinned,[]);
+  assert.equal(important(state,'main'),'');
+});
+
+test('Во втором сценарии из шторки раздела доступно только скрытие', () => {
+  const layer={key:'sectionSettings'};
+  const state=loadPreferences();
+  const first=sectionSheet(layer,{key:'main'},state,false);
+  const second=sectionSheet(layer,{key:'main'},state,true);
+  assert.match(first,/section:pins/);
+  assert.doesNotMatch(second,/section:pins/);
+  for (const sheet of [first,second]) assert.match(sheet,/section:visibility/);
 });

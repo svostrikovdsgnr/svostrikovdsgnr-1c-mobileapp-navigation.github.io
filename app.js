@@ -6,10 +6,26 @@ import { loadSettings, saveSettings, toggle, move, label, commands, commandId, r
 
 import { loadPreferences, savePreferences, visiblePins, groups, favorites, favoriteOrder,
   toggleFavorite, reorderFavorites } from './preferences.js';
-import { important, sectionTitle, sectionBody, sectionHeader, sectionFooter,
+import { important, menuImportant, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
 
 const preferences = loadPreferences();
+let pinMode;
+const byFavorites = () => pinMode==='favorites';
+const favoriteState = () => byFavorites()?preferences.menuFavorites:preferences;
+function showModes() {
+  pinMode=undefined;
+  windows.clear();
+  layers=[];
+  stack=[];
+  document.title='Вариант закрепления';
+  app.innerHTML=`<main class="mode-picker">
+    <h1>Вариант закрепления</h1>
+    ${primary('mode:section','Закрепление в разделе')}
+    ${primary('mode:favorites','Закрепление в избранном')}
+  </main>`;
+  resize();
+}
 function persist() {
   if (!savePreferences(preferences)) flash('Настройки действуют до закрытия страницы');
 }
@@ -48,8 +64,8 @@ function selectWindow(index,remove) {
 }
 
 function favoriteRows(layer) {
-  const rows=join(favoriteOrder(preferences).filter(id=>contains(favorites[id],layer.q)), id=>{
-    const pinned=preferences.pinned.includes(id);
+  const rows=join(favoriteOrder(favoriteState()).filter(id=>contains(favorites[id],layer.q)), id=>{
+    const pinned=favoriteState().pinned.includes(id);
     const pin=action('favoritePin:'+id,img(pinned?'pin':'pin-tilt','small'),'pin-tool',
       `aria-label="${pinned?'Открепить':'Закрепить'} ${favorites[id]}" aria-pressed="${pinned}"`);
     return `<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlighted(favorites[id],layer.q))}${layer.sorting?gripButton(id,favorites[id]):''}</div>`;
@@ -64,13 +80,13 @@ function favoriteSheet(layer) {
 }
 function sortable() {
   const layer=layers.find(item=>item.key==='star');
-  return layer ? {draft:favoriteOrder(preferences).filter(id=>contains(favorites[id],layer.q))} : current();
+  return layer ? {draft:favoriteOrder(favoriteState()).filter(id=>contains(favorites[id],layer.q))} : current();
 }
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
 const settings = loadSettings();
-let stack = [{ key: 'home' }];
+let stack = [];
 let layers = [];
 let timer;
 const current = () => stack.at(-1);
@@ -159,11 +175,13 @@ function sectionMenu(sheet=false) {
       return group(label(section),results);
     });
   }
-  return join(ids, id=>row('open:'+id,label(id),id,!sheet));
+  const cards=sheet && byFavorites()?menuImportant(favoriteState()):'';
+  return cards + join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
 function more(q) {
   if (q.trim()) return sectionMenu();
-  return overflow(settings.tabs).map(ids => join(ids, id => {
+  const cards=byFavorites() && !settings.tabs.includes('menu')?menuImportant(favoriteState()):'';
+  return cards + overflow(settings.tabs).map(ids => join(ids, id => {
     if (id === 'windows' && !matches(settings.tabs,defaults)) {
       return action('open:windows','<span class="number">'+img('window-count')+(windows.size+1)+'</span>'+text(label(id)),'row');
     }
@@ -244,7 +262,8 @@ function sheetContent(layer) {
       row('list:Настройки внешнего вида','Настройки внешнего вида','picture') +
       row('list:Выбор начальной страницы','Выбор начальной страницы','home') +
       row('list:Расширенные настройки','Расширенные настройки','tools') +
-      row('config','Настройка нижнего меню приложения','menu',true) + rule +
+      row('config','Настройка нижнего меню приложения','menu',true) +
+      row('modes','Вариант закрепления','pin',true) + rule +
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
       row('list:Войти на другом устройстве','Войти на другом устройстве','exit');
@@ -261,7 +280,7 @@ function sheetContent(layer) {
     }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
-    default: return sectionSheet(layer,current(),preferences);
+    default: return sectionSheet(layer,current(),preferences,byFavorites());
   }
 }
 function iconSheet(layer) {
@@ -296,7 +315,7 @@ function overlay(layer) {
 function body(page) {
   const {key,q=''}=page;
   if (sectionPages.includes(key)) return sectionBody(page,preferences);
-  if (sections[key]) return (q.trim()?'':important(preferences,key)) + sectionRows(key,q) ||
+  if (sections[key]) return (byFavorites() || q.trim()?'':important(preferences,key)) + sectionRows(key,q) ||
     (q.trim()?empty:'<p class="empty">Все пункты скрыты. Вернуть их можно в настройках раздела.</p>');
   switch (key) {
     case 'home': return desktop();
@@ -317,7 +336,7 @@ function toolbar(page) {
   const dots=tool('dots','Дополнительные действия','open:service');
   const find=tool('magnifier','Поиск','startSearch');
   if (sectionPages.includes(key)) return sectionHeader(page,preferences);
-  if (page.search) return searchBar(sections[key]?'Поиск по разделу':'Поиск',true);
+  if (page.search) return searchBar('Поиск',true);
   if (key==='home') return header(titles.home,'',placeholderTool('gear','Настройки')+placeholderTool('dots','Еще'));
   if (key==='list' || key==='add') {
     const tools=key==='list' ? find+tool('today','Календарь','demo')+dots : '';
@@ -325,10 +344,11 @@ function toolbar(page) {
   }
   if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new')+placeholderTool('dots','Еще'));
   if (key==='chat') return header(titles.chat,close(),find+gear) + searchBar('Поиск по темам и пользователям',false,true);
-  if (sections[key]) return header(label(key),page.nested?back():close(),find+tool('gear','Настройки раздела','sectionSettings'));
+  if (sections[key]) return header(label(key),page.nested?back():close(),tool('gear','Настройки раздела','sectionSettings'))
+    + searchBar('Поиск по разделу');
   if (key==='menu') return header('Меню',back())+searchBar('Поиск по разделам и пунктам');
   if (key==='search') return header('Поиск') + searchBar('Поиск');
-  return header(titlesByScreen[key] || label(key)) + (key==='more' && !settings.tabs.includes('menu')?searchBar('Поиск по разделам и пунктам'):'');
+  return header(titlesByScreen[key] || label(key)) + (key==='more' && !settings.tabs.includes('menu')?searchBar('Поиск по разделам'):'');
 }
 function flash(title, detail='') {
   clearTimeout(timer);
@@ -388,6 +408,7 @@ function show(key, data={}) {
   render();
 }
 function goBack() {
+  if (!pinMode) return;
   if (layers.length) layers.pop();
   else if (current().search) {
     Object.assign(current(),{search:false,q:'',scroll:0});
@@ -395,7 +416,7 @@ function goBack() {
     const page=stack.pop();
     windows.delete(windowKey(page));
     if (['order','labels'].includes(page.key)) layers=page.returnTo;
-  }
+  } else return showModes();
   render();
 }
 function home() {
@@ -440,8 +461,8 @@ function openItem(id) {
 function updateOrder(draft) {
   if (top()?.key==='star') {
     const queue=[...draft];
-    const order=favoriteOrder(preferences).map(id=>draft.includes(id)?queue.shift():id);
-    reorderFavorites(preferences,order);
+    const order=favoriteOrder(favoriteState()).map(id=>draft.includes(id)?queue.shift():id);
+    reorderFavorites(favoriteState(),order);
     persist();
     return render();
   }
@@ -455,22 +476,31 @@ function dispatch(act) {
   const page=current();
   notice.replaceChildren();
   switch(type) {
+    case 'mode':
+      pinMode=arg;
+      return home();
+    case 'modes': return showModes();
     case 'back': case 'cancelSearch': return goBack();
     case 'open': return openItem(arg);
     case 'list': return push({key:'list',title:arg,active:page.active});
     case 'command': return push({key:'list',title:label(arg),active:page.active});
     case 'resume': return selectWindow(Number(arg),false);
     case 'closeWindow': return selectWindow(Number(arg),true);
-    case 'favorite': return push({key:'list',title:favorites[arg],active:settings.tabs.includes('star')?'star':'more'});
+    case 'favorite': {
+      const origin=top()?.key==='star'?'star':'menu';
+      return push({key:'list',title:favorites[arg],active:settings.tabs.includes(origin)?origin:'more'});
+    }
     case 'favoritePin':
-      toggleFavorite(preferences,arg);
+      toggleFavorite(favoriteState(),arg,byFavorites());
       persist();
       return render();
     case 'favoriteSort':
       top().sorting=!top().sorting;
       return render();
     case 'sectionSettings': return show('sectionSettings');
-    case 'section': return push({key:arg,section:page.key});
+    case 'section':
+      if (arg==='pins' && byFavorites()) return;
+      return push({key:arg,section:page.key});
     case 'visibilityEdit': {
       const {name,ids}=groups(page.section)[arg];
       return push({key:type,section:page.section,ids,title:name,draft:ids.filter(id=>preferences.hidden.includes(id))});
@@ -752,15 +782,14 @@ function interceptBack() {
   if (!history.state?.navigation) history.pushState({navigation:true},'');
 }
 app.addEventListener('click',()=>{
-  if (stack.length>1 || layers.length) interceptBack();
+  if (pinMode) interceptBack();
 });
 window.addEventListener('popstate',()=>{
-  if (stack.length===1 && !layers.length) return;
+  if (!pinMode) return;
   goBack();
-  if (stack.length>1 || layers.length) interceptBack();
+  if (pinMode) interceptBack();
 });
-// В установленном приложении visualViewport может быть ниже окна на высоту
-// статус-бара. Используем его размеры только при открытой клавиатуре.
+// При запуске и возврате из фона iOS может менять размеры окна в несколько этапов.
 const root = document.documentElement;
 const standalone = matchMedia('(display-mode: standalone)');
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -768,7 +797,18 @@ const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
 root.classList.toggle('ios', ios);
 function resize() {
   const viewport = window.visualViewport;
-  root.classList.toggle('standalone', standalone.matches || navigator.standalone === true);
+  const installed=standalone.matches || navigator.standalone === true;
+  root.classList.toggle('standalone', installed);
+  if (ios && installed) {
+    // На iPhone screen может возвращать портретные размеры даже после поворота.
+    const landscape=screen.orientation?.type?.startsWith('landscape') ??
+      (Math.abs(window.orientation)===90 || window.innerWidth>window.innerHeight);
+    const deviceHeight=(landscape?Math.min:Math.max)(screen.width,screen.height);
+    if (deviceHeight) root.style.setProperty('--device-height',deviceHeight+'px');
+    if (viewport?.height && viewport.scale===1) {
+      root.style.setProperty('--visible-height',viewport.height+'px');
+    }
+  }
   const keyboard = document.activeElement?.matches('input') && viewport &&
     viewport.scale === 1 && viewport.height < root.clientHeight - 100;
   if (keyboard) {
@@ -781,13 +821,15 @@ function resize() {
   root.classList.toggle('keyboard', !!keyboard);
 }
 standalone.addEventListener('change',resize);
+window.addEventListener('pageshow',resize);
+window.addEventListener('orientationchange',()=>requestAnimationFrame(resize));
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden) resize(); });
 window.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('scroll',resize);
 document.addEventListener('focusin',resize);
 document.addEventListener('focusout',()=>requestAnimationFrame(resize));
-resize();
-home();
+showModes();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(()=>flash('Офлайн-режим недоступен'));
 }

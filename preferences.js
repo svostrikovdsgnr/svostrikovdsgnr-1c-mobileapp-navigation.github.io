@@ -8,10 +8,23 @@ export const colors = {
   Синий:'#e5f2ff', Фиолетовый:'#e6e5ff', Голубой:'#e5f8ff'
 };
 export const favorites = {
-  reports:'Мои отчеты', email:'Почта', task:'Чат по задаче 999666 (Настройка в МК навигации)'
+  events:'Мои мероприятия', files:'Файлы', reports:'Мои отчеты', tasks:'Задачи мне', email:'Почта',
+  task:'Чат по задаче 999666 (Настройка в МК навигации)', daily:'Ежедневный отчет',
+  calendar:'Запись календаря', contact:'Овчаренко Евгений Викторович'
+};
+export const favoriteSources = {
+  events:'Совместная работа', files:'Документы', reports:'Учет времени', tasks:'Главное',
+  email:'Почта', task:'Обсуждения', daily:'Учет времени', calendar:'Совместная работа', contact:'Обсуждения'
 };
 
 const unique = (values, valid) => [...new Set(Array.isArray(values) ? values.filter(value=>typeof value==='string' && valid(value)) : [])];
+
+function readFavorites(saved,ids) {
+  const valid = id => ids.includes(id);
+  const order = unique(saved?.order,valid);
+  for (const id of ids) if (!order.includes(id)) order.push(id);
+  return {order,pinned:unique(saved?.pinned,valid)};
+}
 
 export function loadPreferences() {
   let saved;
@@ -30,10 +43,9 @@ export function loadPreferences() {
       }
     }
   }
-  const valid = id => Object.hasOwn(favorites,id);
-  const order = unique(saved?.order,valid);
-  for (const id of Object.keys(favorites)) if (!order.includes(id)) order.push(id);
-  return {hidden, pins, order, pinned:unique(saved?.pinned,valid)};
+  // Сохраняем прежний набор и порядок для первого сценария.
+  return {hidden, pins, ...readFavorites(saved,['reports','email','task']),
+    menuFavorites:readFavorites(saved?.menuFavorites,Object.keys(favorites))};
 }
 
 export function savePreferences(state) {
@@ -57,8 +69,10 @@ export function favoriteOrder({order,pinned}) {
   return [...pinned,...order.filter(id=>!pinned.includes(id))];
 }
 
-export function toggleFavorite(state,id) {
-  state.pinned = state.pinned.includes(id) ? state.pinned.filter(key=>key!==id) : [id,...state.pinned];
+export function toggleFavorite(state,id,append=false) {
+  if (state.pinned.includes(id)) state.pinned=state.pinned.filter(key=>key!==id);
+  else if (append) state.pinned.push(id);
+  else state.pinned.unshift(id);
 }
 
 export function reorderFavorites(state,order) {

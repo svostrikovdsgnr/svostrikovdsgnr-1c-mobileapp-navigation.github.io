@@ -1,5 +1,5 @@
 import { commands, label } from './navigation.js';
-import { groups, colors, visiblePins } from './preferences.js';
+import { groups, colors, visiblePins, favorites, favoriteSources } from './preferences.js';
 import { join, img, action, tool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
 
 const swatch = color => `<span class="swatch" style="background:${colors[color]}"></span>`;
@@ -7,8 +7,20 @@ const caption = (name,sub) => `<span class="text">${name}<small>${sub}</small></
 const hint = text => `<p class="hint">${text}</p>`;
 const intro = section => `<h2>Закрепленные пункты показываются карточками вверху раздела «${label(section)}»</h2>`;
 
+function cardText(title,subtitle) {
+  return `<span class="card-name">${title}</span><span class="card-source">${subtitle}</span>`;
+}
 function cardContent(id) {
-  return `<span>${commands[id]?.group || 'Подраздел'}</span>${label(id) || 'Пункт не выбран'}`;
+  return cardText(label(id) || 'Пункт не выбран',commands[id]?.group || 'Подраздел');
+}
+function cardGroup(count,cards) {
+  return group('Важные',`<div class="important ${count>4?'carousel':''}">${cards}</div>`);
+}
+
+export function menuImportant({pinned}) {
+  if (!pinned.length) return '';
+  return cardGroup(pinned.length,join(pinned,id=>action('favorite:'+id,
+    cardText(favorites[id],favoriteSources[id]),'important-card favorite-card')));
 }
 
 export function important(state,section) {
@@ -16,7 +28,7 @@ export function important(state,section) {
   if (!list.length) return '';
   const cards = join(list,({id,color})=>action('command:'+id,cardContent(id),'important-card',
     `style="background:${colors[color]}"`));
-  return group('Важные',`<div class="important ${list.length>4?'carousel':''}">${cards}</div>`);
+  return cardGroup(list.length,cards);
 }
 
 export function sectionTitle(page) {
@@ -103,10 +115,10 @@ export function sectionFooter(page,state) {
   }
 }
 
-export function sectionSheet(layer,page,state) {
+export function sectionSheet(layer,page,state,byFavorites) {
   switch(layer.key) {
     case 'sectionSettings': return header('Настройка раздела',back())+
-      row('section:pins','Настройка закрепления','pin')+
+      (byFavorites?'':row('section:pins','Настройка закрепления','pin'))+
       row('section:visibility','Настройка скрытия элементов списка','eye');
     case 'pinGroups': return header('Раздел')+join(pinOptions(page,state),({name,ids},i)=>
       ids.length?row('pinItems:'+i,name,null,true):'');
