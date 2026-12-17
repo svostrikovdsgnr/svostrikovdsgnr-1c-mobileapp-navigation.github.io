@@ -538,9 +538,80 @@ footer {
 .favorite-card { background: var(--surface); }
 .important .favorite-card:only-child { grid-column: 1 / -1; }
 .sheet.menu section:has(.important),.more section:has(.important) { margin-bottom: 16px; }
-.sheet.menu:has(.important) .sheet-body { padding-block: 14px 0; }
+.sheet.menu:has(.important) .sheet-body { padding-block: 14px 16px; }
 .page.more:has(.important) main { padding-top: 16px; }
 button.important-card:active { filter: brightness(.95); }
 .carousel .important-card { flex: 0 0 140px; scroll-snap-align: start; }
 section:has(.important) + section { margin-top: 16px; }
+
+
+/* Подсказка и переход к настройке важных пунктов */
+section:has(.important) h2 { position: relative; }
+section:has(.important) h2 .tool { position: absolute; right: -10px; top: -6px; }
+.pin-hint {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 15px;
+  min-height: 72px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #66666e;
+  text-align: center;
+}
+
+
+/* Поиск, история и центр оповещений */
+.sheet.tall {
+  height: calc(100% - 40px);
+  max-height: 100%;
+}
+.sheet.tall .sheet-body { flex: 1; }
+.tall > header { padding-block: 16px; }
+.sheet.history > header { padding-bottom: 6px; }
+.sheet.history .searchbar { margin: 0 16px 18px; }
+.sheet.search { height: calc(100% - 49px); }
+.sheet.search .searchbar { margin: 16px; }
+.sheet.search .sheet-body > h2 { color: #66666e; font-weight: 400; margin-bottom: 4px; }
+.sheet.history h2 {
+  width: fit-content;
+  margin: 0 auto 8px;
+  padding: 4px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: #404040;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.sheet.history .row + h2 { margin-top: 8px; }
+.tall time { color: var(--muted); font-size: 12px; line-height: 16px; }
+.notification,.account-info { display: flex; gap: 8px; width: 100%; }
+.notification { align-items: flex-start; border-radius: 8px; }
+.notification > span { display: grid; gap: 4px; color: var(--text); }
+.notification strong { color: var(--ink); }
+.notification time { margin-top: 4px; }
+
+/* Карточка пользователя */
+.sheet.profile .sheet-body { padding-top: 32px; }
+.account-info { align-items: center; }
+.account-info img { width: 72px; height: 72px; border-radius: 50%; }
+.account-info p { color: var(--text); margin-top: 4px; }
+.sheet.profile .select { margin-top: 16px; position: relative; }
+.sheet.profile select {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 36px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+.sheet.profile select + img { margin-left: auto; }
+.sheet.profile .danger { margin-top: 16px; color: #ff3e33; }
+@container (max-height: 400px) {
+  .sheet.tall { height: 100%; }
+}
 

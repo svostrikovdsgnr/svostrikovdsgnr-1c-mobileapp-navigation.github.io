@@ -1,4 +1,6 @@
-import { join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
+import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows,
+  accountPanel, discussionPanel, confirmClear } from './panels.js';
+import { searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
 import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
 import { iconGroups, iconChoices } from './palette.js';
 import { loadSettings, saveSettings, toggle, move, label, commands, commandId, remainingSections,
@@ -9,6 +11,8 @@ import { loadPreferences, savePreferences, visiblePins, groups, favorites, favor
 import { important, menuImportant, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
 
+let session=createSession();
+const panels=['search','history','alert'];
 const preferences = loadPreferences();
 let pinMode;
 const byFavorites = () => pinMode==='favorites';
@@ -57,7 +61,7 @@ function selectWindow(index,remove) {
     windows.delete(windowKey(page));
     stack=stack.filter(item=>windowKey(item)!==windowKey(page));
   } else {
-    stack=[stack[0],{...page,nested:false}];
+    stack=[stack[0],{...page,nested:false,returnTo:undefined}];
     layers=[];
   }
   render();
@@ -130,20 +134,7 @@ function tabs(active, labels=settings.labels, preview=false) {
     }) + '</nav>';
 }
 
-function highlighted(name, query=current().q) {
-  const q = query?.trim();
-  if (!q) return name;
-  const start = normalize(name).indexOf(normalize(q));
-  if (current().key==='order' && start!==0) return name;
-  if (start < 0) return name;
-  return name.slice(0,start) + '<mark>' + name.slice(start,start+q.length) + '</mark>' + name.slice(start+q.length);
-}
-function searchBar(hint, cancel=false, large=false) {
-  return `<div class="searchbar ${large?'large':''}"><div class="search-field">
-    ${img(large?'chat-search':'search')}<input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-    ${action('clear',img('clear'),'clear','aria-label="Очистить поиск"')}
-    </div>${cancel?action('cancelSearch','Отменить','cancel'):''}</div>`;
-}
+const highlighted=(name,query=current().q)=>highlight(name,query,current().key==='order');
 
 function desktop() {
   return `<div class="tiles">${join(tiles, ([title,caption,count,icon,tone]) =>
@@ -175,7 +166,7 @@ function sectionMenu(sheet=false) {
       return group(label(section),results);
     });
   }
-  const cards=sheet && byFavorites()?menuImportant(favoriteState()):'';
+  const cards=sheet && byFavorites()?menuImportant(favoriteState(),true):'';
   return cards + join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
 function more(q) {
@@ -196,12 +187,6 @@ function discussions(q) {
   return join(chats, ([avatar,name,status],i)=>contains(name,q) ? action('list:'+name,
     `<span class="face">${img(avatar,'avatar')}${status?img(status,'status'):''}</span>
      ${text(highlighted(name))}${i<2 ? img('read'):''}`, 'row discussion'):'');
-}
-function found(q) {
-  return join(sectionIds, id => {
-    const rows = Object.entries(commands).filter(([key,entry])=> !preferences.hidden.includes(key) && entry.section===id && contains(entry.name,q));
-    return rows.length ? group(label(id), join(rows, ([key,entry])=>row('command:'+key,highlighted(entry.name)))) : '';
-  });
 }
 function orderRows(page) {
   const selected = page.draft;
@@ -269,7 +254,8 @@ function sheetContent(layer) {
       row('list:Войти на другом устройстве','Войти на другом устройстве','exit');
     case 'config': return heading(titlesByScreen.config) +
       row('settings:order',titlesByScreen.order,'panel') + row('settings:labels',titlesByScreen.labels,'pencil');
-    case 'people': return heading(titles.people) + row('open:chat','Обсуждения','chat') + row('list:Видеозвонки','Видеозвонки','people');
+    case 'people': return discussionPanel(layer.direct);
+    case 'profile': return accountPanel(session);
     case 'pick': return heading('Выберите раздел меню',true) +
       join(sectionIds,id=>row('pickSection:'+id,label(id),id,true));
     case 'groups': return heading(label(layer.section)) +
@@ -299,6 +285,8 @@ function iconSheet(layer) {
   </div></div>`;
 }
 function overlay(layer) {
+  if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden);
+  if (layer.key==='clearAlerts') return confirmClear();
   if (layer.key==='star') return favoriteSheet(layer);
   if (layer.key==='pinDelete') return deleteDialog();
   if (layer.key==='icons') return iconSheet(layer);
@@ -315,14 +303,17 @@ function overlay(layer) {
 function body(page) {
   const {key,q=''}=page;
   if (sectionPages.includes(key)) return sectionBody(page,preferences);
-  if (sections[key]) return (byFavorites() || q.trim()?'':important(preferences,key)) + sectionRows(key,q) ||
-    (q.trim()?empty:'<p class="empty">Все пункты скрыты. Вернуть их можно в настройках раздела.</p>');
+  if (sections[key]) {
+    const rows=sectionRows(key,q);
+    if (q.trim()) return rows || empty;
+    return (byFavorites()?'':important(preferences,key)) +
+      (rows || '<p class="empty">Все пункты скрыты. Вернуть их можно в настройках раздела.</p>');
+  }
   switch (key) {
     case 'home': return desktop();
     case 'more': return more(q) || empty;
     case 'menu': return sectionMenu() || empty;
     case 'chat': return discussions(q) || empty;
-    case 'search': return found(q) || empty;
     case 'order': return orderRows(page);
     case 'labels': return labelOptions(page);
     case 'add': return addForm(page);
@@ -343,11 +334,10 @@ function toolbar(page) {
     return header('',close(),tools)+`<h1 class="large-title">${page.title||titlesByScreen.add}</h1>`;
   }
   if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new')+placeholderTool('dots','Еще'));
-  if (key==='chat') return header(titles.chat,close(),find+gear) + searchBar('Поиск по темам и пользователям',false,true);
+  if (key==='chat') return header(titles.chat,page.nested?back():close(),find+gear) + searchBar('Поиск по темам и пользователям',false,true);
   if (sections[key]) return header(label(key),page.nested?back():close(),tool('gear','Настройки раздела','sectionSettings'))
     + searchBar('Поиск по разделу');
   if (key==='menu') return header('Меню',back())+searchBar('Поиск по разделам и пунктам');
-  if (key==='search') return header('Поиск') + searchBar('Поиск');
   return header(titlesByScreen[key] || label(key)) + (key==='more' && !settings.tabs.includes('menu')?searchBar('Поиск по разделам'):'');
 }
 function flash(title, detail='') {
@@ -390,22 +380,28 @@ function render(focus=false) {
       sheet.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
     }
     const search=app.querySelector('.shade input');
-    if (search) search.value=layer.q;
+    if (search) search.value=layer.q || '';
     if (focus && search) search.focus({preventScroll:true});
     else app.querySelector('.shade button')?.focus({preventScroll:true});
   }
 }
 function push(page) {
   rememberScroll();
+  if (page.key==='list') rememberVisit(session,page.title);
+  if (panels.includes(top()?.key) || top()?.key==='people') {
+    top().scroll=app.querySelector('.sheet-body').scrollTop;
+    if (top().key==='search') rememberQuery(session,top().q);
+    page.returnTo=layers;
+  }
   layers=[];
   stack.push(page);
-  render(page.key==='search');
+  render();
 }
 function show(key, data={}) {
   rememberScroll();
   if (top()) top().scroll=app.querySelector('.sheet-body')?.scrollTop || 0;
   layers.push({key,...data});
-  render();
+  render(key==='search');
 }
 function goBack() {
   if (!pinMode) return;
@@ -415,7 +411,7 @@ function goBack() {
   } else if (stack.length>1) {
     const page=stack.pop();
     windows.delete(windowKey(page));
-    if (['order','labels'].includes(page.key)) layers=page.returnTo;
+    if (page.returnTo) layers=page.returnTo;
   } else return showModes();
   render();
 }
@@ -425,13 +421,19 @@ function home() {
   render();
 }
 function openItem(id) {
-  if (id==='windows'||id==='star') return show(id,{direct:settings.tabs.includes(id),q:''});
+  if (['windows','star','people','profile',...panels].includes(id)) {
+    if (top()?.key==='menu') layers=[];
+    return show(id,{direct:settings.tabs.includes(id),q:''});
+  }
+  if (id==='chat' && top()?.key==='people') {
+    return push({key:id,active:settings.tabs.includes('people')?'people':'more',nested:true});
+  }
   if (id==='home') return home();
   if (id==='menu' && settings.tabs.includes(id)) {
     if (top()?.key==='menu') return goBack();
     return show('menu');
   }
-  if (id==='service'||id==='people') return show(id);
+  if (id==='service') return show(id);
   const nested=['menu','more'].includes(current().key) && !settings.tabs.includes('menu')
     && !!sections[id] && (!settings.tabs.includes(id) || !!current().q?.trim());
   const active=settings.tabs.includes(id) ? id :
@@ -456,7 +458,7 @@ function openItem(id) {
   rememberScroll();
   stack=[stack[0],page];
   layers=[];
-  render(id==='search');
+  render();
 }
 function updateOrder(draft) {
   if (top()?.key==='star') {
@@ -482,6 +484,21 @@ function dispatch(act) {
     case 'modes': return showModes();
     case 'back': case 'cancelSearch': return goBack();
     case 'open': return openItem(arg);
+    case 'recent':
+      top().q=session.recent[arg];
+      top().scroll=0;
+      return render(true);
+    case 'resultSection':
+      return push({key:arg,nested:true,active:page.active});
+    case 'today': case 'yesterday':
+      return push({key:'list',title:session[type][arg].title,active:page.active});
+    case 'clearAlerts': return show('clearAlerts');
+    case 'deleteAlerts':
+      session.notification=false;
+      return goBack();
+    case 'logout':
+      session=createSession();
+      return showModes();
     case 'list': return push({key:'list',title:arg,active:page.active});
     case 'command': return push({key:'list',title:label(arg),active:page.active});
     case 'resume': return selectWindow(Number(arg),false);
@@ -490,6 +507,7 @@ function dispatch(act) {
       const origin=top()?.key==='star'?'star':'menu';
       return push({key:'list',title:favorites[arg],active:settings.tabs.includes(origin)?origin:'more'});
     }
+    case 'manageFavorites': return show('star',{direct:true,q:'',fromImportant:true});
     case 'favoritePin':
       toggleFavorite(favoriteState(),arg,byFavorites());
       persist();
@@ -581,7 +599,8 @@ function dispatch(act) {
       page.scroll=0;
       return render(true);
     case 'clear':
-      if (top()?.key==='star') {
+      if (['star','search','history'].includes(top()?.key)) {
+        top().scroll=0;
         top().q='';
         return render(true);
       }
@@ -627,14 +646,18 @@ function dispatch(act) {
   }
 }
 
+app.addEventListener('change',event=>{
+  if (event.target.matches('.profile select')) session.status=event.target.value;
+});
 app.addEventListener('input',event=>{
   if (!event.target.matches('input')) return;
   const page=current();
-  if (top()?.key==='star') {
-    top().q=event.target.value;
-    const sheet=app.querySelector('.star .sheet-body');
-    sheet.innerHTML=favoriteRows(top());
-    sheet.scrollTop=0;
+  if (event.target.closest('.sheet')) {
+    const layer=top();
+    layer.q=event.target.value;
+    const sheet=app.querySelector('.sheet-body');
+    sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden);
+    sheet.scrollTop=layer.scroll=0;
     return;
   }
   page.q=event.target.value;
@@ -644,7 +667,10 @@ app.addEventListener('input',event=>{
 });
 app.addEventListener('submit',event=>event.preventDefault());
 app.addEventListener('keydown',event=>{
-  if (event.key==='Enter' && event.target.matches('input')) event.target.blur();
+  if (event.key==='Enter' && event.target.matches('input')) {
+    if (top()?.key==='search') rememberQuery(session,top().q);
+    event.target.blur();
+  }
   if (event.key==='Escape') {
     event.preventDefault();
     dispatch('back');
@@ -663,7 +689,7 @@ let ignoreClick=false;
 app.addEventListener('click',event=>{
   if (ignoreClick && event.detail) return;
   if (event.target.matches('.shade')) {
-    if (top().key==='confirm') return goBack();
+    if (['confirm','clearAlerts'].includes(top().key) || top().fromImportant) return goBack();
     layers=[];
     return render();
   }
@@ -741,6 +767,7 @@ function endDrag(event) {
   }
   if (event.type==='pointercancel') return render();
   if (dismiss) {
+    if (top()?.fromImportant) return goBack();
     layers=[];
     return render();
   }
@@ -771,8 +798,8 @@ app.addEventListener('touchend',event=>{
     return;
   }
   if (clientY-sheetTouch.y>75 && Math.abs(clientX-sheetTouch.x)<55 && sheetTouch.sheet.scrollTop<=0) {
-    layers=[];
-    render();
+    if (top()?.fromImportant) goBack();
+    else { layers=[]; render(); }
   }
   sheetTouch=null;
 },{passive:true});

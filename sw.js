@@ -1,9 +1,9 @@
 // Область кэша ограничена этим проектом на GitHub Pages.
 const prefix = 'navigation-' + self.registration.scope + '-';
-const version = prefix + 'v5';
+const version = prefix + 'v6';
 const shell = [
   './', './index.html', './app.css', './app.js', './catalog.js', './navigation.js', './palette.js',
-  './preferences.js', './ui.js', './section-ui.js',
+  './preferences.js', './ui.js', './section-ui.js', './panels.js',
   './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
   './fonts/roboto-latin-wght-normal.woff2', './fonts/roboto-cyrillic-wght-normal.woff2',
   ...[
@@ -137,6 +137,17 @@ const shell = [
     "close-window.svg",
     "pin-tilt.svg",
     "sort-active.svg",
+    "clear-alerts.svg",
+    "new-talk.svg",
+    "call.svg",
+    "messages.svg",
+    "chat-settings.svg",
+    "account-info.svg",
+    "account-status.svg",
+    "sign-out.svg",
+    "account.png",
+    "important-add.svg",
+    "important-edit.svg",
     "windows.svg"
   ].map(name => './assets/' + name)
 ];

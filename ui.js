@@ -1,6 +1,8 @@
+import { normalize } from './navigation.js';
+
 export const join = (items, fn) => items.map(fn).join('');
 export const img = (name, cls = '') => {
-  const ext = ['profile','asya','karpov','darvish'].includes(name) ? 'png' : 'svg';
+  const ext = ['profile','asya','karpov','darvish','account'].includes(name) ? 'png' : 'svg';
   return `<img class="${cls}" alt="" draggable="false" src="./assets/${name}.${ext}">`;
 };
 export const action = (act, content, cls='', attrs='') =>
@@ -25,4 +27,21 @@ export const picker = (title, act, value, hint, prefix='') => `<div class="field
 export const empty = '<p class="empty">Ничего не найдено</p>';
 export const gripButton = (id,name) => action('handle:'+id,img('handle'),'grip',
       `aria-label="Переместить ${name}" title="Перетащите или нажмите для выбора позиции"`);
+
+export const escapeText = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+export function highlight(name,query,prefixOnly=false) {
+  const q = query?.trim();
+  if (!q) return name;
+  const start = normalize(name).indexOf(normalize(q));
+  if (prefixOnly && start!==0) return name;
+  if (start < 0) return name;
+  return name.slice(0,start) + '<mark>' + name.slice(start,start+q.length) + '</mark>' + name.slice(start+q.length);
+}
+export function searchBar(hint, cancel=false, large=false) {
+  return `<div class="searchbar ${large?'large':''}"><div class="search-field">
+    ${img(large?'chat-search':'search')}<input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    ${action('clear',img('clear'),'clear','aria-label="Очистить поиск"')}
+    </div>${cancel?action('cancelSearch','Отменить','cancel'):''}</div>`;
+}
+
 

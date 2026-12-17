@@ -1,4 +1,5 @@
 import { groups, loadPreferences, savePreferences, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
+import { createSession, panelRows, rememberQuery, rememberVisit, tallPanel } from '../panels.js';
 import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -109,12 +110,12 @@ test('Скрытие действует на карточки и поиск то
 
 test('Важные пункты дублируются в сетке до четырех, затем в карусели', () => {
   const state=loadPreferences();
-  assert.equal(important(state,'main'),'');
+  assert.match(important(state,'main'),/через настройки списка/);
   state.pins.main=groups('main')[0].ids.slice(0,4).map(id=>({id,color:'Красный'}));
   assert.doesNotMatch(important(state,'main'),/carousel/);
   state.pins.main.push({id:'item-main-0-4',color:'Синий'});
   assert.match(important(state,'main'),/carousel/);
-  assert.equal(important(state,'team'),'');
+  assert.match(important(state,'team'),/pin-hint/);
 });
 
 test('Порядок избранного и закрепления не изменяют карточки разделов', () => {
@@ -156,7 +157,7 @@ test('Общие карточки следуют порядку закрепле
   const state=loadPreferences();
   const fav=state.menuFavorites;
   assert.equal(favoriteOrder(fav).length,9);
-  assert.equal(menuImportant(fav),'');
+  assert.match(menuImportant(fav),/через Избранное/);
   const ids=['reports','task','daily','email','contact'];
   for (const id of ids) toggleFavorite(fav,id,true);
   assert.deepEqual(favoriteOrder(fav).slice(0,5),ids);
@@ -166,7 +167,7 @@ test('Общие карточки следуют порядку закрепле
   reorderFavorites(fav,['email',...favoriteOrder(fav).filter(id=>id!=='email')]);
   assert.equal(fav.pinned[0],'email');
   assert.deepEqual(state.pinned,[]);
-  assert.equal(important(state,'main'),'');
+  assert.doesNotMatch(important(state,'main'),/favorite-card/);
 });
 
 test('Во втором сценарии из шторки раздела доступно только скрытие', () => {
@@ -177,4 +178,57 @@ test('Во втором сценарии из шторки раздела дос
   assert.match(first,/section:pins/);
   assert.doesNotMatch(second,/section:pins/);
   for (const sheet of [first,second]) assert.match(sheet,/section:visibility/);
+});
+
+test('Важные показывают подсказки при удалении или скрытии последней карточки', () => {
+  const state=loadPreferences();
+  const fav=state.menuFavorites;
+  assert.match(menuImportant(fav,true),/important-add/);
+  assert.match(menuImportant(fav,false),/important-add/);
+  toggleFavorite(fav,'reports',true);
+  assert.match(menuImportant(fav,true),/important-edit/);
+  assert.doesNotMatch(menuImportant(fav,false),/important-edit|pin-hint/);
+  toggleFavorite(fav,'reports',true);
+  assert.match(menuImportant(fav,true),/pin-hint/);
+  const id='item-main-0-6';
+  state.pins.main=[{id,color:'Синий'}];
+  assert.doesNotMatch(important(state,'main'),/pin-hint/);
+  state.hidden.push(id);
+  assert.match(important(state,'main'),/sectionSettings/);
+});
+
+test('История поиска хранит текст, повторные запросы переходят наверх', () => {
+  const data=createSession();
+  const layer={key:'search',q:''};
+  rememberQuery(data,'Календарь');
+  assert.equal(data.recent[0],'Календарь');
+  rememberQuery(data,'<b>тест</b>');
+  assert.match(panelRows(layer,data,[]),/&lt;b&gt;тест/);
+  assert.doesNotMatch(panelRows(layer,data,[]),/<b>тест/);
+  layer.q='зАд';
+  const html=panelRows(layer,data,['item-main-0-1']);
+  assert.doesNotMatch(html,/command:item-main-0-1"/);
+  assert.match(html,/command:item-main-0-2"/);
+});
+
+test('Просмотры в истории фильтруются по названиям и группируются по дням', () => {
+  const data=createSession();
+  const layer={key:'history',q:''};
+  rememberVisit(data,'Заметки');
+  rememberVisit(data,'Заметки');
+  assert.equal(data.today.filter(item=>item.title==='Заметки').length,1);
+  assert.match(panelRows(layer,data,[]),/Сегодня.*Заметки.*Вчера/);
+  layer.q='шаблоны';
+  assert.doesNotMatch(panelRows(layer,data,[]),/Сегодня/);
+  assert.match(panelRows(layer,data,[]),/Вчера/);
+});
+
+test('История и оповещения учитывают точку входа', () => {
+  const data=createSession();
+  for (const key of ['alert','history']) {
+    assert.match(tallPanel({key,q:'',direct:true},data,[]),/aria-label="Закрыть"/);
+    assert.match(tallPanel({key,q:'',direct:false},data,[]),/aria-label="Назад"/);
+  }
+  data.notification=false;
+  assert.match(panelRows({key:'alert'},data,[]),/Нет оповещений/);
 });

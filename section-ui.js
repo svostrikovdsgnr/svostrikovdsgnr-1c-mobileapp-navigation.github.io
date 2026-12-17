@@ -1,6 +1,6 @@
 import { commands, label } from './navigation.js';
 import { groups, colors, visiblePins, favorites, favoriteSources } from './preferences.js';
-import { join, img, action, tool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
+import { join, img, action, tool, placeholderTool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
 
 const swatch = color => `<span class="swatch" style="background:${colors[color]}"></span>`;
 const caption = (name,sub) => `<span class="text">${name}<small>${sub}</small></span>`;
@@ -13,19 +13,25 @@ function cardText(title,subtitle) {
 function cardContent(id) {
   return cardText(label(id) || 'Пункт не выбран',commands[id]?.group || 'Подраздел');
 }
-function cardGroup(count,cards) {
-  return group('Важные',`<div class="important ${count>4?'carousel':''}">${cards}</div>`);
+function cardGroup(count,cards,control='') {
+  return group('Важные'+control,`<div class="important ${count>4?'carousel':''}">${cards}</div>`);
+}
+function pinHint(act,via) {
+  return action(act,'Вы можете закрепить важные для вас пункты через '+via,'card pin-hint');
 }
 
-export function menuImportant({pinned}) {
-  if (!pinned.length) return '';
+export function menuImportant({pinned},sheet=false) {
+  const empty=pinned.length===0;
+  const control=empty || sheet ? tool(empty?'important-add':'important-edit',
+    empty?'Добавить из избранного':'Настроить важные пункты','manageFavorites') : '';
+  if (empty) return cardGroup(0,pinHint('manageFavorites','Избранное'),control);
   return cardGroup(pinned.length,join(pinned,id=>action('favorite:'+id,
-    cardText(favorites[id],favoriteSources[id]),'important-card favorite-card')));
+    cardText(favorites[id],favoriteSources[id]),'important-card favorite-card')),control);
 }
 
 export function important(state,section) {
   const list = visiblePins(state,section);
-  if (!list.length) return '';
+  if (!list.length) return cardGroup(0,pinHint('sectionSettings','настройки списка'));
   const cards = join(list,({id,color})=>action('command:'+id,cardContent(id),'important-card',
     `style="background:${colors[color]}"`));
   return cardGroup(list.length,cards);
@@ -45,8 +51,8 @@ export function sectionHeader(page,state) {
     const all = page.draft.length===page.ids.length;
     return header(page.title,back(),action('toggleAll',all?'Показать все':'Скрыть все','cancel bulk'));
   }
-  const tools = page.key==='pins' && visiblePins(state,page.section).length>1
-    ? tool('sort','Настроить порядок','pinOrder') : '';
+  const tools = page.key!=='pins' ? '' : visiblePins(state,page.section).length>1
+    ? tool('sort','Настроить порядок','pinOrder') : placeholderTool('sort','Настроить порядок');
   return header('',close(),tools)+`<h1 class="large-title">${sectionTitle(page)}</h1>`;
 }
 
@@ -87,7 +93,7 @@ export function sectionBody(page,state) {
   const list=visiblePins(state,section);
   const sorting=key==='pinOrder';
   const heading=sorting?'<h2>Укажите порядок отображения закрепленных пунктов</h2>':intro(section);
-  if (!list.length) return heading+hint('Нажмите «Добавить», чтобы закрепить пункт.');
+  if (!list.length) return heading;
   const items=sorting?page.draft:list.map(pin=>pin.id);
   return heading+'<div>'+join(items,id=>{
     const pin=list.find(item=>item.id===id);
