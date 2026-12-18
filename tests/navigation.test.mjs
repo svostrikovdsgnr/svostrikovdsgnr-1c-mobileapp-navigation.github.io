@@ -4,7 +4,7 @@ import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, sectionIds, standard } from '../catalog.js';
-import { commands, toggle, move, searchMenu, allowed, overflow, remainingSections, loadSettings, saveSettings } from '../navigation.js';
+import { commands, toggle, toggleMore, tabOrder, editCustom, move, searchMenu, allowed, overflow, remainingSections, loadSettings, saveSettings } from '../navigation.js';
 
 test('В каталоге сохранены все разделы, в том числе одноименные команды', () => {
   assert.equal(sectionIds.length, 6);
@@ -231,4 +231,57 @@ test('История и оповещения учитывают точку вх�
   }
   data.notification=false;
   assert.match(panelRows({key:'alert'},data,[]),/Нет оповещений/);
+});
+test('«Еще» можно переместить или оставить единственным, снять нельзя', () => {
+  const five=toggleMore(defaults);
+  assert.deepEqual(tabOrder(defaults),five);
+  assert.equal(allowed(five),true);
+  assert.equal(allowed([...defaults,'mail']),false);
+  assert.deepEqual(toggle(five,'mail'),five);
+  assert.deepEqual(toggle(five,'more'),five);
+  const first=move(five,4,0);
+  assert.deepEqual(tabOrder(first),['more',...defaults]);
+  assert.deepEqual(toggleMore(first),defaults);
+  const only=defaults.reduce(toggle,first);
+  assert.deepEqual(only,['more']);
+  assert.deepEqual(toggleMore(only),['menu']);
+  assert.ok(overflow(only).flat().includes('service'));
+  assert.ok(overflow(only).flat().includes('menu'));
+});
+
+test('Новые и прежние варианты панели загружаются без дублирования «Еще»', () => {
+  for (const tabs of [['more'],['more',...defaults],['mail','more','team'],defaults]) {
+    const saved=JSON.stringify({tabs});
+    const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+    Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>saved}});
+    try {
+      assert.deepEqual(loadSettings().tabs,tabs);
+      assert.equal(tabOrder(loadSettings().tabs).filter(id=>id==='more').length,1);
+    } finally {
+      if (previous) Object.defineProperty(globalThis,'localStorage',previous);
+      else delete globalThis.localStorage;
+    }
+  }
+});
+
+test('Правки команды сохраняют ее позиции в панели и в несохраненном порядке', () => {
+  const id='item-main-0-9', next='item-time-1-0', other='item-docs-0-2';
+  const settings={tabs:['menu',id],custom:[{id},{id:other}]};
+  const draft=[id,'more','mail'];
+  assert.deepEqual(editCustom(settings,draft,id,{id:other}),draft);
+  assert.deepEqual(settings.custom,[{id},{id:other}]);
+  const edited=editCustom(settings,draft,id,{id:next,icon:'new'});
+  assert.deepEqual(edited,[next,'more','mail']);
+  assert.deepEqual(settings.tabs,['menu',next]);
+  assert.deepEqual(settings.custom,[{id:next,icon:'new'},{id:other}]);
+  assert.deepEqual(editCustom(settings,edited,next,null),['more','mail']);
+  assert.deepEqual(settings.tabs,['menu']);
+  assert.deepEqual(settings.custom,[{id:other}]);
+});
+
+test('Удаление последней команды оставляет доступ к меню', () => {
+  const id='item-main-0-9';
+  const settings={tabs:[id],custom:[{id}]};
+  assert.deepEqual(editCustom(settings,[id,'more'],id,null),['more']);
+  assert.deepEqual(settings.tabs,['menu']);
 });

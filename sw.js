@@ -1,6 +1,6 @@
 // Область кэша ограничена этим проектом на GitHub Pages.
 const prefix = 'navigation-' + self.registration.scope + '-';
-const version = prefix + 'v6';
+const version = prefix + 'v7';
 const shell = [
   './', './index.html', './app.css', './app.js', './catalog.js', './navigation.js', './palette.js',
   './preferences.js', './ui.js', './section-ui.js', './panels.js',
@@ -148,6 +148,11 @@ const shell = [
     "account.png",
     "important-add.svg",
     "important-edit.svg",
+    "switch-on.svg",
+    "check-fixed.svg",
+    "order-more.svg",
+    "more-switch.svg",
+    "custom-edit.svg",
     "windows.svg"
   ].map(name => './assets/' + name)
 ];

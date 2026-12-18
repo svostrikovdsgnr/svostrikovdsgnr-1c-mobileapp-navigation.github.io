@@ -1,10 +1,10 @@
-import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows,
+import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows, sectionResults,
   accountPanel, discussionPanel, confirmClear } from './panels.js';
 import { searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
 import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
 import { iconGroups, iconChoices } from './palette.js';
-import { loadSettings, saveSettings, toggle, move, label, commands, commandId, remainingSections,
-  overflow, searchMenu, normalize, contains, matches, allowed } from './navigation.js';
+import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, move, label, commands, commandId, remainingSections,
+  overflow, normalize, contains, matches, allowed } from './navigation.js';
 
 import { loadPreferences, savePreferences, visiblePins, groups, favorites, favoriteOrder,
   toggleFavorite, reorderFavorites } from './preferences.js';
@@ -95,14 +95,16 @@ let layers = [];
 let timer;
 const current = () => stack.at(-1);
 const top = () => layers.at(-1);
-const isSettings = key => ['order','labels','add',...sectionPages].includes(key);
+const isSettings = key => ['order','labels','add','custom',...sectionPages].includes(key);
 const icons = { history: 'time', search: 'find', more: 'dots' };
 const titlesByScreen = {
   labels: 'Вид отображения подписей', order: 'Настройка порядка пунктов',
+  custom: 'Добавленные пункты',
   add: 'Добавить пункт в нижнее меню', config: 'Настройки нижнего меню приложения'
 };
 const genericIcon = (id, custom = settings.custom.find(item => item.id === id)?.icon) =>
-  custom || (commands[id]?.group === 'Создать' ? 'tab-create' : 'square');
+  custom || (commands[id]?.group === 'Создать' ? 'tab-create' :
+    label(id)==='Почта' ? 'mail' : label(id)==='Мои отчеты' ? 'docs' : 'square');
 
 function symbol(name, context, active=false) {
   if (name === 'square') return '<span class="square"></span>';
@@ -125,7 +127,7 @@ function symbol(name, context, active=false) {
 
 function tabs(active, labels=settings.labels, preview=false) {
   return `<nav aria-label="Нижнее меню" class="${labels?'':'compact'} ${preview?'preview':''}">` +
-    join([...settings.tabs,'more'], id => {
+    join(tabOrder(settings.tabs), id => {
       const selected = id === active;
       const contents = symbol(commands[id] ? genericIcon(id) : id,'tab',selected)
         + (labels ? `<span class="caption">${label(id)}</span>` : '');
@@ -155,17 +157,10 @@ function sectionRows(id, q) {
     return rows && group(highlighted(title), rows);
   });
 }
-function sectionMenu(sheet=false) {
+function sectionMenu(sheet=false, query=current().q) {
+  if (query?.trim()) return sectionResults(query,preferences.hidden);
   const ids = remainingSections(settings.tabs);
-  if (sheet && !settings.tabs.includes('home')) ids.unshift('home');
-  if (!sheet && current().q?.trim()) {
-    return join(searchMenu(current().q,preferences.hidden), ({section, titleMatch, items}) => {
-      const title = row('open:'+section,highlighted(label(section)),section,true);
-      const results = join(items,id=>row('command:'+id,highlighted(label(id))));
-      if (titleMatch) return '<section>'+title+results+'</section>';
-      return group(label(section),results);
-    });
-  }
+  if ((sheet || settings.tabs.includes('more')) && !settings.tabs.includes('home')) ids.unshift('home');
   const cards=sheet && byFavorites()?menuImportant(favoriteState(),true):'';
   return cards + join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
@@ -195,10 +190,10 @@ function orderRows(page) {
     .filter(id=> !selected.includes(id) && searchMatch(id));
   const renderItem = id => {
     const checked = selected.includes(id);
-    const locked = checked ? selected.length===1 : selected.length===4;
-    const check = img(checked?'check-on':locked?'check-disabled':'check');
+    const locked = checked ? id==='more' || selected.length===1 : tabOrder(selected).length===5;
+    const check = img(id==='more'?'check-fixed':checked?'check-on':locked?'check-disabled':'check');
     const icon = commands[id] ? genericIcon(id) : id;
-    let glyph = symbol(icon,checked?'order':'row');
+    let glyph = id==='more'?img('order-more'):symbol(icon,checked?'order':'row');
     if (!checked && id==='windows') glyph=`<span class="number">${img(locked?'window-disabled':'window-count')}${windows.size+1}</span>`;
     if (!checked && id==='team' && locked) glyph=img('order-team','small');
     const caption = text(highlighted(label(id)));
@@ -208,7 +203,8 @@ function orderRows(page) {
     return `<div class="option" data-item="${id}">${choice}${grip}</div>`;
   };
   const results = available.length ? join(available,renderItem) : page.q && !selected.some(searchMatch) ? empty : '';
-  return `<h2>Выберите от 1 до 4 пунктов</h2><div class="chosen">${join(selected,renderItem)}</div>
+  const hint=selected.includes('more')?'Выберите от 1 до 5 пунктов':'Выберите от 1 до 4 пунктов';
+  return `<h2>${hint}</h2><div class="chosen">${join(selected,renderItem)}</div>
     ${rule}<div class="available" role="region" aria-label="Доступные пункты">${results}</div>`;
 }
 function labelOptions(page) {
@@ -219,6 +215,23 @@ function labelOptions(page) {
         <span>${on?'С подписями':'Без подписей'}<span class="description">${on?'Для упрощенного считывания пунктов':'Для более компактного нижнего меню'}</span></span></span>
         ${tabs(null,on,true)}`,'card radio-card',`role="radio" aria-checked="${selected}"`);
     });
+}
+function customItems() {
+  if (!settings.custom.length) return '<p class="empty">Добавленных пунктов пока нет</p>';
+  return join(settings.custom,({id})=>action('editCustom:'+id,
+    symbol(genericIcon(id),'row')+text(label(id))+img('edit-pin'),'row'));
+}
+function orderOptions() {
+  const enabled=current().draft.includes('more');
+  const control=enabled?img('switch-on'):'<span class="switch-off"></span>';
+  return header('Еще') + row('custom','Редактировать добавленные пункты','custom-edit') +
+    action('toggleMore',img('more-switch')+text('Пункт ЕЩЕ')+control,'row',
+      `role="switch" aria-checked="${enabled}" aria-label="Пункт ещё"`);
+}
+function confirmRemoval() {
+  return `<div class="shade center"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="Удаление пункта">
+    <h2>Удаление пункта</h2><p>Удалить «${label(current().original)}» из добавленных пунктов и нижнего меню?</p>
+    ${primary('removeCustom','Удалить')}${primary('back','Отмена',true,'secondary')}</div></div>`;
 }
 function addForm(page) {
   const { id, icon } = page;
@@ -234,6 +247,12 @@ function footer(page) {
       primary('reset','Сбросить до настроек по-умолчанию', !matches(settings.tabs,defaults) || settings.custom.length>0, 'secondary');
   }
   if (page.key==='labels') return primary('apply','Применить',page.draft!==settings.labels);
+  if (page.key==='add' && page.original) {
+    const prev=settings.custom.find(item=>item.id===page.original);
+    const changed=prev.id!==page.id || (prev.icon||'')!==page.icon;
+    return primary('saveCustom','Сохранить',changed) +
+      primary('deleteCustom',img('trash')+'Удалить',true,'danger');
+  }
   if (page.key==='add') return primary('add','Добавить',!!page.id);
   return '';
 }
@@ -242,7 +261,7 @@ function sheetContent(layer) {
   const heading = (title,first=false) => header(title,first?close():back());
   switch (layer.key) {
     case 'windows': return heading(titles.windows,layer.direct)+windowRows();
-    case 'menu': return sectionMenu(true);
+    case 'orderOptions': return orderOptions();
     case 'service': return heading(titles.service) +
       row('list:Настройки внешнего вида','Настройки внешнего вида','picture') +
       row('list:Выбор начальной страницы','Выбор начальной страницы','home') +
@@ -288,16 +307,21 @@ function overlay(layer) {
   if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden);
   if (layer.key==='clearAlerts') return confirmClear();
   if (layer.key==='star') return favoriteSheet(layer);
+  if (layer.key==='deleteCustom') return confirmRemoval();
   if (layer.key==='pinDelete') return deleteDialog();
+  if (layer.key==='menu') {
+    return `<div class="shade with-tabs"><div role="dialog" aria-modal="true" aria-label="Меню" class="sheet menu ${layer.expanded?'expanded':''}">
+      ${searchBar('Поиск по разделам',true,false,'chat-search')}
+      <div class="sheet-body">${sectionMenu(true,layer.q) || empty}</div>${tabs('menu')}</div></div>`;
+  }
   if (layer.key==='icons') return iconSheet(layer);
   if (layer.key==='confirm') {
     return `<div class="shade center"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="Применение изменений">
       <h2>Применение изменений</h2><p>Для применения нового варианта нижнего меню требуется выполнить перезапуск</p>
       ${primary('restart','Перезапустить')}${primary('back','Отмена',true,'secondary')}</div></div>`;
   }
-  const menu = layer.key==='menu';
-  return `<div class="shade ${menu?'with-tabs':''}"><div role="dialog" aria-modal="true" class="sheet ${layer.key}">
-    <div class="sheet-body">${sheetContent(layer)}</div>${menu?tabs('menu'):''}</div></div>`;
+  return `<div class="shade"><div role="dialog" aria-modal="true" class="sheet ${layer.key}">
+    <div class="sheet-body">${sheetContent(layer)}</div></div></div>`;
 }
 
 function body(page) {
@@ -316,6 +340,7 @@ function body(page) {
     case 'chat': return discussions(q) || empty;
     case 'order': return orderRows(page);
     case 'labels': return labelOptions(page);
+    case 'custom': return customItems();
     case 'add': return addForm(page);
     case 'list': return !q || contains('28.09.2026 Ежедневный отчет Пятница 08:00 08:20',q) ? reports() : empty;
     default: return reports();
@@ -329,11 +354,11 @@ function toolbar(page) {
   if (sectionPages.includes(key)) return sectionHeader(page,preferences);
   if (page.search) return searchBar('Поиск',true);
   if (key==='home') return header(titles.home,'',placeholderTool('gear','Настройки')+placeholderTool('dots','Еще'));
-  if (key==='list' || key==='add') {
+  if (key==='list' || key==='add' || key==='custom') {
     const tools=key==='list' ? find+tool('today','Календарь','demo')+dots : '';
-    return header('',close(),tools)+`<h1 class="large-title">${page.title||titlesByScreen.add}</h1>`;
+    return header('',close(),tools)+`<h1 class="large-title">${page.title||titlesByScreen[key]}</h1>`;
   }
-  if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new')+placeholderTool('dots','Еще'));
+  if (key==='order') return header(titlesByScreen.order,close(),find+tool('plus','Добавить пункт','new')+tool('dots','Еще','orderOptions'));
   if (key==='chat') return header(titles.chat,page.nested?back():close(),find+gear) + searchBar('Поиск по темам и пользователям',false,true);
   if (sections[key]) return header(label(key),page.nested?back():close(),tool('gear','Настройки раздела','sectionSettings'))
     + searchBar('Поиск по разделу');
@@ -361,7 +386,7 @@ function render(focus=false) {
   const layer=top();
   const sameSheet=layer && app.querySelector('.sheet')?.classList.contains(layer.key);
   const fab=['home','list','chat'].includes(key) ? action('demo',img('fab'),'fab','aria-label="Создать"'):'';
-  const bottom=editing ? `<footer>${footer(page)}</footer>` : tabs(page.active);
+  const bottom=key==='custom' ? '' : editing ? `<footer>${footer(page)}</footer>` : tabs(page.active);
   document.title=page.title || label(key) || titlesByScreen[key] || sectionTitle(page);
   app.innerHTML=`<div class="page ${key}" ${layer?'inert':''}>
     <div class="topbar">${toolbar(page)}</div><main>${body(page)}</main>${fab}${bottom}</div>` + (layer ? overlay(layer):'');
@@ -388,7 +413,7 @@ function render(focus=false) {
 function push(page) {
   rememberScroll();
   if (page.key==='list') rememberVisit(session,page.title);
-  if (panels.includes(top()?.key) || top()?.key==='people') {
+  if (panels.includes(top()?.key) || top()?.key==='people' || (top()?.key==='menu' && top().q?.trim())) {
     top().scroll=app.querySelector('.sheet-body').scrollTop;
     if (top().key==='search') rememberQuery(session,top().q);
     page.returnTo=layers;
@@ -431,7 +456,7 @@ function openItem(id) {
   if (id==='home') return home();
   if (id==='menu' && settings.tabs.includes(id)) {
     if (top()?.key==='menu') return goBack();
-    return show('menu');
+    return show('menu',{q:''});
   }
   if (id==='service') return show(id);
   const nested=['menu','more'].includes(current().key) && !settings.tabs.includes('menu')
@@ -482,14 +507,20 @@ function dispatch(act) {
       pinMode=arg;
       return home();
     case 'modes': return showModes();
-    case 'back': case 'cancelSearch': return goBack();
+    case 'cancelSearch':
+      if (top()?.key==='menu') {
+        Object.assign(top(),{q:'',expanded:false,scroll:0});
+        return render();
+      }
+      return goBack();
+    case 'back': return goBack();
     case 'open': return openItem(arg);
     case 'recent':
       top().q=session.recent[arg];
       top().scroll=0;
       return render(true);
     case 'resultSection':
-      return push({key:arg,nested:true,active:page.active});
+      return push({key:arg,nested:true,active:top()?.key==='menu'?'menu':page.active});
     case 'today': case 'yesterday':
       return push({key:'list',title:session[type][arg].title,active:page.active});
     case 'clearAlerts': return show('clearAlerts');
@@ -500,7 +531,7 @@ function dispatch(act) {
       session=createSession();
       return showModes();
     case 'list': return push({key:'list',title:arg,active:page.active});
-    case 'command': return push({key:'list',title:label(arg),active:page.active});
+    case 'command': return push({key:'list',title:label(arg),active:top()?.key==='menu'?'menu':page.active});
     case 'resume': return selectWindow(Number(arg),false);
     case 'closeWindow': return selectWindow(Number(arg),true);
     case 'favorite': {
@@ -572,6 +603,23 @@ function dispatch(act) {
     }
     case 'demo': return flash('В прототипе доступна только навигация');
     case 'config': return show('config');
+    case 'orderOptions': case 'deleteCustom': return show(type);
+    case 'toggleMore':
+      page.draft=toggleMore(page.draft);
+      return render();
+    case 'custom': return push({key:'custom'});
+    case 'editCustom': {
+      const item=settings.custom.find(item=>item.id===arg);
+      return push({key:'add',original:arg,id:arg,icon:item.icon||'',title:'Изменение добавленного пункта'});
+    }
+    case 'saveCustom': case 'removeCustom': {
+      const order=stack.find(item=>item.key==='order');
+      const entry=type==='saveCustom'?{id:page.id,icon:page.icon}:null;
+      order.draft=editCustom(settings,order.draft,page.original,entry);
+      layers=[];
+      save();
+      return goBack();
+    }
     case 'settings': return push({key:arg,returnTo:layers,draft:arg==='labels'?settings.labels:[...settings.tabs]});
     case 'labels':
       rememberScroll();
@@ -599,7 +647,7 @@ function dispatch(act) {
       page.scroll=0;
       return render(true);
     case 'clear':
-      if (['star','search','history'].includes(top()?.key)) {
+      if (['star','search','history','menu'].includes(top()?.key)) {
         top().scroll=0;
         top().q='';
         return render(true);
@@ -619,6 +667,9 @@ function dispatch(act) {
     case 'pickSection': return show('groups',{section:arg});
     case 'pickGroup': return show('items',{section:top().section,index:Number(arg)});
     case 'pickCommand':
+      if (arg!==page.original && settings.custom.some(item=>item.id===arg)) {
+        return flash('Этот пункт уже добавлен','Выберите другой пункт');
+      }
       page.id=arg;
       layers=[];
       return render();
@@ -637,7 +688,7 @@ function dispatch(act) {
       return goBack();
     case 'add':
       if (!commands[page.id]) return;
-      settings.custom=settings.custom.filter(item=>item.id!==page.id);
+      if (settings.custom.some(item=>item.id===page.id)) return;
       settings.custom.unshift({id:page.id,icon:page.icon});
       save();
       stack.pop();
@@ -649,6 +700,17 @@ function dispatch(act) {
 app.addEventListener('change',event=>{
   if (event.target.matches('.profile select')) session.status=event.target.value;
 });
+app.addEventListener('focusin',event=>{
+  if (!event.target.matches('.sheet.menu input') || top().expanded) return;
+  const sheet=event.target.closest('.sheet');
+  const height=sheet.offsetHeight;
+  top().expanded=true;
+  sheet.classList.add('expanded');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    sheet.animate([{height:height+'px'},{height:getComputedStyle(sheet).height}],
+      {duration:220,easing:'ease-out'});
+  }
+});
 app.addEventListener('input',event=>{
   if (!event.target.matches('input')) return;
   const page=current();
@@ -656,7 +718,8 @@ app.addEventListener('input',event=>{
     const layer=top();
     layer.q=event.target.value;
     const sheet=app.querySelector('.sheet-body');
-    sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden);
+    if (layer.key==='menu') sheet.innerHTML=sectionMenu(true,layer.q) || empty;
+    else sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden);
     sheet.scrollTop=layer.scroll=0;
     return;
   }
@@ -693,6 +756,7 @@ app.addEventListener('click',event=>{
     layers=[];
     return render();
   }
+  if (event.target.matches('.sheet.menu .search-field')) event.target.querySelector('input').focus();
   const btn=event.target.closest('button[data-act]');
   if (btn && !btn.disabled) dispatch(btn.dataset.act);
 });

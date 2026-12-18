@@ -37,9 +37,9 @@ export function highlight(name,query,prefixOnly=false) {
   if (start < 0) return name;
   return name.slice(0,start) + '<mark>' + name.slice(start,start+q.length) + '</mark>' + name.slice(start+q.length);
 }
-export function searchBar(hint, cancel=false, large=false) {
+export function searchBar(hint, cancel=false, large=false, icon=large?'chat-search':'search') {
   return `<div class="searchbar ${large?'large':''}"><div class="search-field">
-    ${img(large?'chat-search':'search')}<input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    ${img(icon)}<input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     ${action('clear',img('clear'),'clear','aria-label="Очистить поиск"')}
     </div>${cancel?action('cancelSearch','Отменить','cancel'):''}</div>`;
 }

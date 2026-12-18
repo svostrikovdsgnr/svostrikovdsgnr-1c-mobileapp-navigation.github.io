@@ -27,15 +27,19 @@ export function rememberVisit(session,title) {
   session.today=[{title,time},...session.today.filter(item=>item.title!==title)].slice(0,50);
 }
 
-function searchRows(layer,session,hidden) {
-  const q=layer.q.trim();
-  if (!q) return '<h2>История</h2>'+join(session.recent,(value,index)=>
-    row('recent:'+index,escapeText(value),'find'));
-  const results=join(searchMenu(q,hidden),({section,items,titleMatch})=>{
+export function sectionResults(q,hidden) {
+  return join(searchMenu(q,hidden),({section,items,titleMatch})=>{
     const title=titleMatch?row('resultSection:'+section,highlight(label(section),q),section,true):'';
     const rows=join(items,id=>row('command:'+id,highlight(label(id),q)));
     return title ? '<section>'+title+rows+'</section>' : group(label(section),rows);
   });
+}
+
+function searchRows(layer,session,hidden) {
+  const q=layer.q.trim();
+  if (!q) return '<h2>История</h2>'+join(session.recent,(value,index)=>
+    row('recent:'+index,escapeText(value),'find'));
+  const results=sectionResults(q,hidden);
   const extra=[person,'Карточка пользователя','Карточка документа','Видеозвонок','Обсуждения'];
   const objects=join(extra.filter(name=>contains(name,q)),name=>
     row('list:'+name,highlight(name,q)));

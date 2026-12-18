@@ -23,14 +23,41 @@ export const label = id => commands[id]?.name ?? titles[id];
 export const matches = (a, b) => a.join() === b.join();
 export const normalize = value => value.toLowerCase().replaceAll('ё', 'е');
 export const contains = (name, q) => normalize(name).includes(normalize(q.trim()));
-export const allowed = ids => ids.length >= 1 && ids.length <= 4 && new Set(ids).size === ids.length;
+// В обычном режиме «Еще» не входит в сохраненный список и всегда идет последним.
+// Явный идентификатор в списке означает, что пользователь управляет его позицией.
+export const tabOrder = ids => ids.includes('more') ? ids : [...ids,'more'];
+export const allowed = ids => ids.length >= 1 && tabOrder(ids).length <= 5 && new Set(ids).size === ids.length;
+
+export function toggleMore(ids) {
+  if (!ids.includes('more')) return tabOrder(ids);
+  return ids.length===1 ? ['menu'] : ids.filter(id=>id!=='more');
+}
+
+function replaceTab(ids, original, replacement) {
+  if (replacement) return ids.map(id=>id===original ? replacement : id);
+  const rest=ids.filter(id=>id!==original);
+  return rest.length ? rest : ['menu'];
+}
+
+// Сохраняем правку команды сразу, не применяя остальные изменения порядка.
+export function editCustom(settings, draft, original, entry) {
+  const index=settings.custom.findIndex(item=>item.id===original);
+  if (index<0) return draft;
+  if (entry) {
+    if (!Object.hasOwn(commands,entry.id) ||
+        settings.custom.some(item=>item.id===entry.id && item.id!==original)) return draft;
+    settings.custom[index]=entry;
+  } else settings.custom.splice(index,1);
+  settings.tabs=replaceTab(settings.tabs,original,entry?.id);
+  return replaceTab(draft,original,entry?.id);
+}
 
 export function loadSettings() {
   const settings = { tabs: [...defaults], labels: true, custom: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return settings;
-    const known = new Set(standard);
+    const known = new Set([...standard,'more']);
     for (const entry of saved.custom ?? []) {
       if (!entry || typeof entry.id !== 'string') continue;
       const icon = Object.hasOwn(legacyIcons,entry.icon) ? legacyIcons[entry.icon] : entry.icon;
@@ -54,6 +81,7 @@ export function saveSettings(settings) {
   } catch { return false; }
 }
 export function toggle(tabs, id) {
+  if (id==='more') return tabs;
   const next = tabs.includes(id) ? tabs.filter(other => other !== id) : [...tabs, id];
   return allowed(next) ? next : tabs;
 }
@@ -63,7 +91,7 @@ export function move(tabs, from, to) {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
-// Поиск доступен на обоих уровнях «Еще», включая команды закрепленных разделов.
+// Поиск по всем разделам, включая вынесенные в нижнее меню.
 export function searchMenu(query, hidden=[]) {
   const q = query.trim();
   if (!q) return [];
