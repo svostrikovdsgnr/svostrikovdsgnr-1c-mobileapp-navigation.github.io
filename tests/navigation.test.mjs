@@ -197,7 +197,7 @@ test('Важные показывают подсказки при удалени
   state.pins.main=[{id,color:'Синий'}];
   assert.doesNotMatch(important(state,'main'),/pin-hint/);
   state.hidden.push(id);
-  assert.match(important(state,'main'),/sectionSettings/);
+  assert.match(important(state,'main'),/data-act="section:pins"/);
 });
 
 test('История поиска хранит текст, повторные запросы переходят наверх', () => {
@@ -323,3 +323,13 @@ test('Общие карточки различают одноименные ко
   assert.equal(important(state,'menu'),cards);
 });
 
+
+test('Пустые карточки ведут сразу к закреплению нужного уровня', () => {
+  const state=loadPreferences();
+  for (const section of sectionIds) {
+    assert.match(important(state,section),/data-act="section:pins" class="card pin-hint"/);
+    assert.doesNotMatch(important(state,section),/sectionSettings/);
+  }
+  assert.match(important(state,'menu'),/data-act="menuPins" class="card pin-hint"/);
+  assert.match(menuImportant(state.menuFavorites,true),/data-act="manageFavorites" class="card pin-hint"/);
+});

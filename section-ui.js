@@ -42,7 +42,7 @@ export function important(state,section) {
     list.length?'Настроить важные пункты':'Добавить важные пункты','menuPins') : '';
   if (!list.length) return general
     ? cardGroup(0,pinHint('menuPins','«Сервис и настройки»'),control)
-    : cardGroup(0,pinHint('sectionSettings','настройки списка'));
+    : cardGroup(0,pinHint('section:pins','настройки списка'));
   const cards = join(list,({id,color})=>action('command:'+id,cardContent(id,section),'important-card',
     `style="background:${colors[color]}"`));
   return cardGroup(list.length,cards,control);
