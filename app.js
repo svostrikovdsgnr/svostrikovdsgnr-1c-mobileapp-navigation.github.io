@@ -8,7 +8,7 @@ import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, m
 
 import { loadPreferences, savePreferences, visiblePins, groups, favorites, favoriteOrder,
   toggleFavorite, reorderFavorites } from './preferences.js';
-import { important, menuImportant, sectionTitle, sectionBody, sectionHeader, sectionFooter,
+import { important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
 
 let session=createSession();
@@ -27,6 +27,7 @@ function showModes() {
     <h1>Вариант закрепления</h1>
     ${primary('mode:section','Закрепление в разделе')}
     ${primary('mode:favorites','Закрепление в избранном')}
+    ${primary('mode:general','Закрепление через отдельную настройку')}
   </main>`;
   resize();
 }
@@ -157,16 +158,20 @@ function sectionRows(id, q) {
     return rows && group(highlighted(title), rows);
   });
 }
+function menuCards(sheet=false) {
+  if (pinMode==='general') return important(preferences,'menu');
+  return byFavorites()?menuImportant(favoriteState(),sheet):'';
+}
 function sectionMenu(sheet=false, query=current().q) {
   if (query?.trim()) return sectionResults(query,preferences.hidden);
   const ids = remainingSections(settings.tabs);
   if ((sheet || settings.tabs.includes('more')) && !settings.tabs.includes('home')) ids.unshift('home');
-  const cards=sheet && byFavorites()?menuImportant(favoriteState(),true):'';
+  const cards=sheet?menuCards(true):'';
   return cards + join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
 function more(q) {
   if (q.trim()) return sectionMenu();
-  const cards=byFavorites() && !settings.tabs.includes('menu')?menuImportant(favoriteState()):'';
+  const cards=settings.tabs.includes('menu')?'':menuCards();
   return cards + overflow(settings.tabs).map(ids => join(ids, id => {
     if (id === 'windows' && !matches(settings.tabs,defaults)) {
       return action('open:windows','<span class="number">'+img('window-count')+(windows.size+1)+'</span>'+text(label(id)),'row');
@@ -267,6 +272,7 @@ function sheetContent(layer) {
       row('list:Выбор начальной страницы','Выбор начальной страницы','home') +
       row('list:Расширенные настройки','Расширенные настройки','tools') +
       row('config','Настройка нижнего меню приложения','menu',true) +
+      (pinMode==='general'?row('menuPins',menuPinsTitle,'pin',true):'') +
       row('modes','Вариант закрепления','pin',true) + rule +
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
@@ -285,7 +291,7 @@ function sheetContent(layer) {
     }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
-    default: return sectionSheet(layer,current(),preferences,byFavorites());
+    default: return sectionSheet(layer,current(),preferences,pinMode!=='section');
   }
 }
 function iconSheet(layer) {
@@ -330,7 +336,7 @@ function body(page) {
   if (sections[key]) {
     const rows=sectionRows(key,q);
     if (q.trim()) return rows || empty;
-    return (byFavorites()?'':important(preferences,key)) +
+    return (pinMode==='section'?important(preferences,key):'') +
       (rows || '<p class="empty">Все пункты скрыты. Вернуть их можно в настройках раздела.</p>');
   }
   switch (key) {
@@ -546,9 +552,12 @@ function dispatch(act) {
     case 'favoriteSort':
       top().sorting=!top().sorting;
       return render();
+    case 'menuPins':
+      if (pinMode!=='general') return;
+      return push({key:'pins',section:'menu',returnTo:layers});
     case 'sectionSettings': return show('sectionSettings');
     case 'section':
-      if (arg==='pins' && byFavorites()) return;
+      if (arg==='pins' && pinMode!=='section') return;
       return push({key:arg,section:page.key});
     case 'visibilityEdit': {
       const {name,ids}=groups(page.section)[arg];
@@ -573,8 +582,9 @@ function dispatch(act) {
     }
     case 'pinOrder':
       return push({key:type,section:page.section,draft:visiblePins(preferences,page.section).map(pin=>pin.id)});
-    case 'pinGroups': case 'pinColors': case 'pinDelete': return show(type);
-    case 'pinItems': return show(type,{index:Number(arg)});
+    case 'pinSections': case 'pinColors': case 'pinDelete': return show(type);
+    case 'pinGroups': return show(type,{section:arg || page.section});
+    case 'pinItems': return show(type,{section:top().section,index:Number(arg)});
     case 'pinChoose': case 'pinColor':
       if (type==='pinChoose') page.id=arg;
       else page.color=arg;

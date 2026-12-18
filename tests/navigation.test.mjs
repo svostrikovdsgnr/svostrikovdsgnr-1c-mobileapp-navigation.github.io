@@ -141,12 +141,15 @@ test('Хранилище сохраняет настройки и отбрасы
     const state=loadPreferences();
     state.pins.main=[{id:'item-main-0-8',color:'Голубой'}];
     state.hidden=['item-main-0-7'];
+    state.pins.menu=[{id:'item-time-0-0',color:'Синий'},{id:'item-main-0-8',color:'Розовый'}];
     toggleFavorite(state,'task');
     assert(savePreferences(state));
     assert.deepEqual(loadPreferences(),state);
     state.pins.main.push({id:'item-docs-0-1',color:'Красный'},{id:'item-main-0-2',color:'нет'});
+    state.pins.menu.push({id:'unknown',color:'Розовый'},state.pins.menu[0],{id:'item-user-0-0',color:'нет'});
     savePreferences(state);
     assert.equal(loadPreferences().pins.main.length,1);
+    assert.deepEqual(loadPreferences().pins.menu,state.pins.menu.slice(0,2));
   } finally {
     if (prev) Object.defineProperty(globalThis,'localStorage',prev);
     else delete globalThis.localStorage;
@@ -285,3 +288,38 @@ test('Удаление последней команды оставляет до
   assert.deepEqual(editCustom(settings,[id,'more'],id,null),['more']);
   assert.deepEqual(settings.tabs,['menu']);
 });
+
+test('Общая настройка предлагает шесть разделов, затем группу и видимые команды', () => {
+  const state=loadPreferences();
+  const page={key:'pinEdit',section:'menu'};
+  const sheet=layer=>sectionSheet(layer,page,state,true);
+  const first=sheet({key:'pinSections'});
+  for (const section of sectionIds) assert.ok(first.includes('pinGroups:'+section));
+  const main=sheet({key:'pinGroups',section:'main'});
+  for (const title of ['Главное','Создать','Сервис','Информация']) assert.ok(main.includes(title));
+  const items={key:'pinItems',section:'main',index:0};
+  state.pins.main.push({id:'item-main-0-9',color:'Зеленый'});
+  assert.match(sheet(items),/pinChoose:item-main-0-9"/);
+  state.hidden=['item-main-0-1'];
+  state.pins.menu.push({id:'item-main-0-9',color:'Синий'});
+  assert.doesNotMatch(sheet(items),/pinChoose:item-main-0-(1|9)"/);
+  page.original='item-main-0-9';
+  assert.match(sheet(items),/pinChoose:item-main-0-9"/);
+});
+
+test('Общие карточки различают одноименные команды, сохраняют цвет и учитывают скрытие', () => {
+  const state=loadPreferences();
+  assert.match(important(state,'menu'),/menuPins/);
+  state.pins.menu=[{id:'item-main-0-9',color:'Синий'},{id:'item-time-0-0',color:'Желтый'}];
+  const cards=important(state,'menu');
+  assert.match(cards,/command:item-main-0-9.*#e5f2ff.*Главное/);
+  assert.match(cards,/command:item-time-0-0.*#fffbe5.*Учет времени/);
+  assert.doesNotMatch(important(state,'main'),/command:item-main-0-9/);
+  assert.deepEqual(state.menuFavorites.pinned,[]);
+  state.hidden=['item-main-0-9'];
+  assert.doesNotMatch(important(state,'menu'),/command:item-main-0-9/);
+  assert.match(important(state,'menu'),/command:item-time-0-0/);
+  state.hidden=[];
+  assert.equal(important(state,'menu'),cards);
+});
+

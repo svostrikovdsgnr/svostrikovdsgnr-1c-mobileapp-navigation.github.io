@@ -502,6 +502,7 @@ footer {
 .star .option .row { padding-left: 0; }
 .pin-tool { display: grid; place-items: center; width: 40px; height: 44px; margin-left: -4px; margin-right: 2px; }
 .star .grip img { filter: brightness(.72); }
+.sheet.service [data-act="menuPins"] .text,
 .sheet.sectionSettings .text,.sheet.pinItems .text { white-space: normal; }
 .sheet.pinItems .row { height: auto; }
 
@@ -517,7 +518,7 @@ footer {
 }
 .pinEdit main,.visibility main,.pins main,.pinOrder main { padding-top: 10px; }
 .pins h2,.pinOrder h2 { margin-bottom: 8px; }
-.pinOrder .large-title,.pinEdit .large-title,.visibility .large-title {
+.pins .large-title,.pinOrder .large-title,.pinEdit .large-title,.visibility .large-title {
   white-space: normal;
   line-height: 28px;
   padding-block: 6px;
@@ -569,7 +570,7 @@ footer {
   text-overflow: ellipsis;
 }
 .favorite-card { background: var(--surface); }
-.important .favorite-card:only-child { grid-column: 1 / -1; }
+.sheet.menu .important-card:only-child,.more .important-card:only-child { grid-column: 1 / -1; }
 .sheet.menu section:has(.important),.more section:has(.important) { margin-bottom: 16px; }
 .page.more:has(.important) main { padding-top: 16px; }
 button.important-card:active { filter: brightness(.95); }

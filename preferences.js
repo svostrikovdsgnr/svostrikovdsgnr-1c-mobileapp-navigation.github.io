@@ -31,12 +31,14 @@ export function loadPreferences() {
   try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* Используем начальные значения. */ }
   const hidden = unique(saved?.hidden, id => Object.hasOwn(commands,id));
   const pins = {};
-  for (const section of sectionIds) {
+  // У общего меню свой порядок карточек, в нем доступны команды любого раздела.
+  for (const section of [...sectionIds,'menu']) {
     const list = saved?.pins?.[section];
     pins[section] = [];
     if (!Array.isArray(list)) continue;
     for (const pin of list) {
-      if (typeof pin?.id==='string' && commands[pin.id]?.section === section
+      if (typeof pin?.id==='string' && Object.hasOwn(commands,pin.id)
+        && (section==='menu' || commands[pin.id].section===section)
         && typeof pin.color==='string' && Object.hasOwn(colors,pin.color)
         && !pins[section].some(item=>item.id===pin.id)) {
         pins[section].push({id:pin.id,color:pin.color});
