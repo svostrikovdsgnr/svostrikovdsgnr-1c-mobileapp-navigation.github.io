@@ -1,10 +1,10 @@
-import { groups, loadPreferences, savePreferences, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
+import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
 import { createSession, panelRows, rememberQuery, rememberVisit, tallPanel } from '../panels.js';
 import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, sectionIds, standard } from '../catalog.js';
-import { commands, toggle, toggleMore, tabOrder, editCustom, move, searchMenu, allowed, overflow, remainingSections, loadSettings, saveSettings } from '../navigation.js';
+import { commands, matchingCommands, breadcrumb, toggle, toggleMore, tabOrder, editCustom, move, searchMenu, allowed, overflow, remainingSections, loadSettings, saveSettings } from '../navigation.js';
 
 test('В каталоге сохранены все разделы, в том числе одноименные команды', () => {
   assert.equal(sectionIds.length, 6);
@@ -56,9 +56,9 @@ test('Настройки переживают перезапуск, повреж
     saveSettings(migrated);
     assert.deepEqual(loadSettings(),migrated);
     value='bad json';
-    assert.deepEqual(loadSettings().tabs,defaults);
+    assert.deepEqual(loadSettings().tabs,tabOrder(defaults));
     value='{"tabs":["unknown"]}';
-    assert.deepEqual(loadSettings().tabs,defaults);
+    assert.deepEqual(loadSettings().tabs,tabOrder(defaults));
   } finally {
     if (previous) Object.defineProperty(globalThis,'localStorage',previous);
     else delete globalThis.localStorage;
@@ -98,7 +98,7 @@ test('Вставка видеозвонка сохраняет прежние и
 test('Скрытие действует на карточки и поиск только в выбранном разделе', () => {
   const state=loadPreferences();
   const id='item-main-0-6';
-  state.pins.main=[{id,color:'Желтый'}];
+  state.pins.menu=[{id,color:'Желтый'}];
   state.hidden=[id];
   assert.deepEqual(visiblePins(state,'main'),[]);
   const found=searchMenu('мои документы',state.hidden).flatMap(item=>item.items);
@@ -110,10 +110,10 @@ test('Скрытие действует на карточки и поиск то
 
 test('Важные пункты дублируются в сетке до четырех, затем в карусели', () => {
   const state=loadPreferences();
-  assert.match(important(state,'main'),/через настройки списка/);
-  state.pins.main=groups('main')[0].ids.slice(0,4).map(id=>({id,color:'Красный'}));
+  assert.match(important(state,'main'),/Закрепите нужные пункты меню/);
+  state.pins.menu=groups('main')[0].ids.slice(0,4).map(id=>({id,color:'Красный'}));
   assert.doesNotMatch(important(state,'main'),/carousel/);
-  state.pins.main.push({id:'item-main-0-4',color:'Синий'});
+  state.pins.menu.push({id:'item-main-0-4',color:'Синий'});
   assert.match(important(state,'main'),/carousel/);
   assert.match(important(state,'team'),/pin-hint/);
 });
@@ -128,7 +128,7 @@ test('Порядок избранного и закрепления не изм�
   toggleFavorite(state,'reports');
   toggleFavorite(state,'task');
   assert.deepEqual(favoriteOrder(state),['email','reports','task']);
-  assert.deepEqual(state.pins.main,[]);
+  assert.deepEqual(state.pins.menu,[]);
 });
 
 test('Хранилище сохраняет настройки и отбрасывает некорректные закрепления', () => {
@@ -139,16 +139,13 @@ test('Хранилище сохраняет настройки и отбрасы
   }});
   try {
     const state=loadPreferences();
-    state.pins.main=[{id:'item-main-0-8',color:'Голубой'}];
     state.hidden=['item-main-0-7'];
     state.pins.menu=[{id:'item-time-0-0',color:'Синий'},{id:'item-main-0-8',color:'Розовый'}];
     toggleFavorite(state,'task');
     assert(savePreferences(state));
     assert.deepEqual(loadPreferences(),state);
-    state.pins.main.push({id:'item-docs-0-1',color:'Красный'},{id:'item-main-0-2',color:'нет'});
     state.pins.menu.push({id:'unknown',color:'Розовый'},state.pins.menu[0],{id:'item-user-0-0',color:'нет'});
     savePreferences(state);
-    assert.equal(loadPreferences().pins.main.length,1);
     assert.deepEqual(loadPreferences().pins.menu,state.pins.menu.slice(0,2));
   } finally {
     if (prev) Object.defineProperty(globalThis,'localStorage',prev);
@@ -160,7 +157,7 @@ test('Общие карточки следуют порядку закрепле
   const state=loadPreferences();
   const fav=state.menuFavorites;
   assert.equal(favoriteOrder(fav).length,9);
-  assert.match(menuImportant(fav),/через Избранное/);
+  assert.match(menuImportant(fav),/через «Избранное»/);
   const ids=['reports','task','daily','email','contact'];
   for (const id of ids) toggleFavorite(fav,id,true);
   assert.deepEqual(favoriteOrder(fav).slice(0,5),ids);
@@ -173,31 +170,27 @@ test('Общие карточки следуют порядку закрепле
   assert.doesNotMatch(important(state,'main'),/favorite-card/);
 });
 
-test('Во втором сценарии из шторки раздела доступно только скрытие', () => {
-  const layer={key:'sectionSettings'};
-  const state=loadPreferences();
-  const first=sectionSheet(layer,{key:'main'},state,false);
-  const second=sectionSheet(layer,{key:'main'},state,true);
-  assert.match(first,/section:pins/);
-  assert.doesNotMatch(second,/section:pins/);
-  for (const sheet of [first,second]) assert.match(sheet,/section:visibility/);
+test('В шторке раздела доступно только скрытие', () => {
+  const sheet=sectionSheet({key:'sectionSettings'},{key:'main'},loadPreferences());
+  assert.doesNotMatch(sheet,/section:pins/);
+  assert.match(sheet,/section:visibility/);
 });
 
 test('Важные показывают подсказки при удалении или скрытии последней карточки', () => {
   const state=loadPreferences();
   const fav=state.menuFavorites;
-  assert.match(menuImportant(fav,true),/important-add/);
-  assert.match(menuImportant(fav,false),/important-add/);
+  assert.match(menuImportant(fav),/important-add/);
+  assert.match(menuImportant(fav,'time'),/important-add/);
   toggleFavorite(fav,'reports',true);
-  assert.match(menuImportant(fav,true),/important-edit/);
-  assert.doesNotMatch(menuImportant(fav,false),/important-edit|pin-hint/);
+  assert.match(menuImportant(fav),/important-add/);
+  assert.doesNotMatch(menuImportant(fav,'time'),/important-edit|pin-hint/);
   toggleFavorite(fav,'reports',true);
-  assert.match(menuImportant(fav,true),/pin-hint/);
+  assert.match(menuImportant(fav),/pin-hint/);
   const id='item-main-0-6';
-  state.pins.main=[{id,color:'Синий'}];
+  state.pins.menu=[{id,color:'Синий'}];
   assert.doesNotMatch(important(state,'main'),/pin-hint/);
   state.hidden.push(id);
-  assert.match(important(state,'main'),/data-act="section:pins"/);
+  assert.match(important(state,'main'),/data-act="menuPins"/);
 });
 
 test('История поиска хранит текст, повторные запросы переходят наверх', () => {
@@ -258,7 +251,7 @@ test('Новые и прежние варианты панели загружа�
     const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
     Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>saved}});
     try {
-      assert.deepEqual(loadSettings().tabs,tabs);
+      assert.deepEqual(loadSettings().tabs,tabOrder(tabs));
       assert.equal(tabOrder(loadSettings().tabs).filter(id=>id==='more').length,1);
     } finally {
       if (previous) Object.defineProperty(globalThis,'localStorage',previous);
@@ -298,7 +291,6 @@ test('Общая настройка предлагает шесть раздел
   const main=sheet({key:'pinGroups',section:'main'});
   for (const title of ['Главное','Создать','Сервис','Информация']) assert.ok(main.includes(title));
   const items={key:'pinItems',section:'main',index:0};
-  state.pins.main.push({id:'item-main-0-9',color:'Зеленый'});
   assert.match(sheet(items),/pinChoose:item-main-0-9"/);
   state.hidden=['item-main-0-1'];
   state.pins.menu.push({id:'item-main-0-9',color:'Синий'});
@@ -314,7 +306,9 @@ test('Общие карточки различают одноименные ко
   const cards=important(state,'menu');
   assert.match(cards,/command:item-main-0-9.*#e5f2ff.*Главное/);
   assert.match(cards,/command:item-time-0-0.*#fffbe5.*Учет времени/);
-  assert.doesNotMatch(important(state,'main'),/command:item-main-0-9/);
+  assert.match(important(state,'main'),/command:item-main-0-9/);
+  assert.doesNotMatch(important(state,'main'),/command:item-time-0-0/);
+  assert.match(important(state,'time'),/Учет времени \/ Учет времени/);
   assert.deepEqual(state.menuFavorites.pinned,[]);
   state.hidden=['item-main-0-9'];
   assert.doesNotMatch(important(state,'menu'),/command:item-main-0-9/);
@@ -327,9 +321,48 @@ test('Общие карточки различают одноименные ко
 test('Пустые карточки ведут сразу к закреплению нужного уровня', () => {
   const state=loadPreferences();
   for (const section of sectionIds) {
-    assert.match(important(state,section),/data-act="section:pins" class="card pin-hint"/);
+    assert.match(important(state,section),/data-act="menuPins" class="card pin-hint"/);
     assert.doesNotMatch(important(state,section),/sectionSettings/);
   }
   assert.match(important(state,'menu'),/data-act="menuPins" class="card pin-hint"/);
-  assert.match(menuImportant(state.menuFavorites,true),/data-act="manageFavorites" class="card pin-hint"/);
+  assert.match(menuImportant(state.menuFavorites),/data-act="manageFavorites" class="card pin-hint"/);
+});
+
+
+test('Поиск только при вводе текста, без дублей и с обратным путем',()=>{
+  assert.deepEqual(matchingCommands(' '),[]);
+  assert.deepEqual(matchingCommands('мои отчёты',['item-main-0-9']),['item-time-0-0']);
+  assert.equal(breadcrumb('item-time-1-0'),'Создать / Учет времени');
+  assert.equal(breadcrumb('item-mail-2-0'),'Создать / Почта');
+  assert.deepEqual(toggle(['menu','more'],'mail'),['menu','mail','more']);
+});
+
+test('Поиск иконок по имени и ключевым словам',async()=>{
+  const {searchIcons}=await import('../palette.js');
+  for (const query of ['создать','добавить','ПЛЮС','+']) {
+    assert.ok(searchIcons(query).includes('new'));
+    assert.ok(searchIcons(query).includes('add-circle'));
+    assert.ok(!searchIcons(query).includes('palette/1-8809'));
+  }
+  assert.deepEqual(searchIcons('плюс в круге'),['add-circle']);
+  assert.equal(searchIcons('').length,150);
+});
+
+test('Добавление команды в избранное и закрепление выполняются отдельно',()=>{
+  const state=loadPreferences(),fav=state.menuFavorites;
+  assert(hasFavorite(fav,'item-time-1-0'));
+  const id='item-main-0-6';
+  assert(addFavorite(fav,id));
+  assert(!addFavorite(fav,id));
+  assert(!addFavorite(fav,'invalid'));
+  assert.equal(favoriteOrder(fav)[0],id);
+  assert.deepEqual(fav.pinned,[]);
+  toggleFavorite(fav,id,true);
+  assert.match(menuImportant(fav,'main'),/Мои документы/);
+  assert.doesNotMatch(menuImportant(fav,'docs'),/favorite:item-main/);
+  assert.doesNotMatch(menuImportant(fav,'menu',[id]),/favorite:item-main/);
+  assert.doesNotMatch(important(state,'menu'),/Мои документы/);
+  toggleFavorite(fav,id,true);
+  assert(hasFavorite(fav,id));
+  assert.match(menuImportant(fav),/pin-hint/);
 });

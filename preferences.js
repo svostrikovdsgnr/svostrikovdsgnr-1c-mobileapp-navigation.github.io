@@ -1,5 +1,5 @@
-import { commands, commandId } from './navigation.js';
-import { sections, sectionIds } from './catalog.js';
+import { commands, commandId, breadcrumb, label } from './navigation.js';
+import { sections } from './catalog.js';
 
 const key = 'navigation:1c:sections:v1';
 export const colors = {
@@ -17,35 +17,53 @@ export const favoriteSources = {
   email:'Почта', task:'Обсуждения', daily:'Учет времени', calendar:'Совместная работа', contact:'Обсуждения'
 };
 
+// Сохраненные идентификаторы исходного избранного сопоставляем с точными путями.
+const aliases = {
+  events:'item-team-0-6', files:'item-docs-0-3', reports:'item-time-0-0',
+  tasks:'item-main-0-1', email:'item-mail-0-0', daily:'item-time-1-0', calendar:'item-team-2-1'
+};
+export const objects = {
+  contract:['Мои документы ГПХ за декабрь','Обсуждения'],
+  project:['Мои документы по проекту','Обсуждения'],
+  profileCard:['Карточка пользователя','Контакты'],
+  documentCard:['Карточка документа','Документы'],
+  videoCall:['Видеозвонок','Обсуждения'],
+  task:[favorites.task,'Обсуждения'], contact:[favorites.contact,'Контакты']
+};
+export const favoriteName=id=>favorites[id] || objects[id]?.[0] || label(id);
+export const favoriteSource=id=>favoriteSources[id] || objects[id]?.[1] || breadcrumb(id);
+export const favoriteCommand=id=>aliases[id] || (commands[id] ? id : null);
+export function hasFavorite(state,id) {
+  return state.order.some(key=>key===id || favoriteCommand(key)===id);
+}
+export function addFavorite(state,id) {
+  if (!(Object.hasOwn(commands,id)||Object.hasOwn(objects,id)) || hasFavorite(state,id)) return false;
+  state.order.unshift(id);
+  return true;
+}
+
 const unique = (values, valid) => [...new Set(Array.isArray(values) ? values.filter(value=>typeof value==='string' && valid(value)) : [])];
 
 function readFavorites(saved,ids) {
-  const valid = id => ids.includes(id);
+  const valid = id => ids.includes(id) || Object.hasOwn(commands,id) || Object.hasOwn(objects,id);
   const order = unique(saved?.order,valid);
   for (const id of ids) if (!order.includes(id)) order.push(id);
-  return {order,pinned:unique(saved?.pinned,valid)};
+  return {order,pinned:unique(saved?.pinned,id=>order.includes(id))};
 }
 
 export function loadPreferences() {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* Используем начальные значения. */ }
   const hidden = unique(saved?.hidden, id => Object.hasOwn(commands,id));
-  const pins = {};
-  // У общего меню свой порядок карточек, в нем доступны команды любого раздела.
-  for (const section of [...sectionIds,'menu']) {
-    const list = saved?.pins?.[section];
-    pins[section] = [];
-    if (!Array.isArray(list)) continue;
-    for (const pin of list) {
-      if (typeof pin?.id==='string' && Object.hasOwn(commands,pin.id)
-        && (section==='menu' || commands[pin.id].section===section)
-        && typeof pin.color==='string' && Object.hasOwn(colors,pin.color)
-        && !pins[section].some(item=>item.id===pin.id)) {
-        pins[section].push({id:pin.id,color:pin.color});
-      }
+  const pins = {menu:[]};
+  const list=saved?.pins?.menu;
+  for (const pin of Array.isArray(list)?list:[]) {
+    if (typeof pin?.id==='string' && Object.hasOwn(commands,pin.id)
+      && typeof pin.color==='string' && Object.hasOwn(colors,pin.color)
+      && !pins.menu.some(item=>item.id===pin.id)) {
+      pins.menu.push({id:pin.id,color:pin.color});
     }
   }
-  // Сохраняем прежний набор и порядок для первого сценария.
   return {hidden, pins, ...readFavorites(saved,['reports','email','task']),
     menuFavorites:readFavorites(saved?.menuFavorites,Object.keys(favorites))};
 }
@@ -64,7 +82,8 @@ export function groups(section) {
 }
 
 export function visiblePins(state, section) {
-  return state.pins[section].filter(pin=>!state.hidden.includes(pin.id));
+  return state.pins.menu.filter(pin=>!state.hidden.includes(pin.id)
+    && (section==='menu'||commands[pin.id].section===section));
 }
 
 export function favoriteOrder({order,pinned}) {

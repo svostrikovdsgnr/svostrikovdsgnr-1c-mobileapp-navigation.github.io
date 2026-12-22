@@ -53,7 +53,7 @@ export function editCustom(settings, draft, original, entry) {
 }
 
 export function loadSettings() {
-  const settings = { tabs: [...defaults], labels: true, custom: [] };
+  const settings = { tabs: tabOrder(defaults), labels: true, custom: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return settings;
@@ -68,7 +68,8 @@ export function loadSettings() {
       }
     }
     if (Array.isArray(saved.tabs) && allowed(saved.tabs) && saved.tabs.every(id => known.has(id))) {
-      settings.tabs = saved.tabs;
+      // До v10 отсутствие more было значением по умолчанию.
+      settings.tabs = saved.showMore === false ? saved.tabs : tabOrder(saved.tabs);
     }
     settings.labels = saved.labels !== false;
   } catch { /* Хранилище недоступно или содержит устаревшие данные. */ }
@@ -76,13 +77,18 @@ export function loadSettings() {
 }
 export function saveSettings(settings) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(settings));
+    localStorage.setItem(storageKey, JSON.stringify({...settings, showMore:settings.tabs.includes("more")}));
     return true;
   } catch { return false; }
 }
 export function toggle(tabs, id) {
   if (id==='more') return tabs;
-  const next = tabs.includes(id) ? tabs.filter(other => other !== id) : [...tabs, id];
+  const next = tabs.filter(other => other !== id);
+  if (!tabs.includes(id)) {
+    // По умолчанию оставляем «Еще» последней, сохраняя ручную перестановку.
+    const index = tabs.at(-1)==='more' ? tabs.length-1 : tabs.length;
+    next.splice(index,0,id);
+  }
   return allowed(next) ? next : tabs;
 }
 export function move(tabs, from, to) {
@@ -114,4 +120,18 @@ export function overflow(tabs) {
   // В сгруппированном меню разделы остаются доступны и без собственных вкладок.
   return [items, actions, ['service', 'exit'], ['profile']]
     .map(group => group.filter(id => !tabs.includes(id))).filter(group => group.length);
+}
+
+
+export function breadcrumb(id) {
+  const {group,section}=commands[id];
+  return group+' / '+label(section);
+}
+
+// До ввода запроса каталог команд не показываем. Идентификатор учитывает весь путь.
+export function matchingCommands(query, excluded=[]) {
+  const q=query.trim();
+  if (!q) return [];
+  const skip=new Set(excluded);
+  return Object.keys(commands).filter(id=>!skip.has(id) && contains(label(id),q));
 }

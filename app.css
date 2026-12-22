@@ -410,9 +410,9 @@ footer {
   touch-action: none;
 }
 .icons.expanded .sheet-head { padding-top: var(--top); }
-.sheet-head header { margin-bottom: 8px; }
+.sheet-head header { margin-bottom: 6px; }
 .sheet-head h1 { overflow: visible; white-space: normal; }
-.pull { display: grid; place-items: center; height: 24px; width: 100%; cursor: ns-resize; touch-action: none; }
+.pull { display: grid; place-items: center; height: 16px; width: 100%; cursor: ns-resize; touch-action: none; }
 .pull span { width: 36px; height: 4px; border-radius: 3px; background: var(--border); }
 .icons .sheet-body { flex: 1; padding-bottom: 12px; }
 .icons footer { padding-bottom: calc(16px + var(--bottom)); }
@@ -565,16 +565,13 @@ footer {
 .card-source {
   color: #66666e;
   width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .favorite-card { background: var(--surface); }
-.sheet.menu .important-card:only-child,.more .important-card:only-child { grid-column: 1 / -1; }
-.sheet.menu section:has(.important),.more section:has(.important) { margin-bottom: 16px; }
 .page.more:has(.important) main { padding-top: 16px; }
 button.important-card:active { filter: brightness(.95); }
-.carousel .important-card { flex: 0 0 140px; scroll-snap-align: start; }
+.carousel .important-card { flex: 0 0 160px; scroll-snap-align: start; }
 section:has(.important) + section { margin-top: 16px; }
 
 
@@ -648,3 +645,32 @@ section:has(.important) h2 .tool { position: absolute; right: -10px; top: -6px; 
   .sheet.tall { height: 100%; }
 }
 
+
+/* Строки с путем от группы к разделу */
+.detail { min-height: 56px; color: var(--ink); }
+.detail small {
+  display: block;
+  font-size: 10px;
+  line-height: 12px;
+  color: #66666e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail:disabled small { color: inherit; }
+.detail.result { justify-content: space-between; }
+.detail.result:disabled { color: var(--muted); }
+.detail.result .text { white-space: normal; overflow-wrap: anywhere; }
+.available section h2 { padding: 0; }
+.available .choice { min-width: 0; }
+.available .choice .text { white-space: nowrap; }
+.available .choice.detail .text { white-space: normal; }
+.available .glyph { flex: none; }
+.sheet.icons .searchbar { margin: 0 16px 18px; }
+.sheet.search .hint { margin-bottom: 8px; }
+.important-card:only-child { grid-column: 1 / -1; }
+.sheet.service .text { white-space: normal; }
+@container (max-height: 525px) {
+  .order .available .option,.order .available .choice { height: auto; }
+  .order .available .detail { min-height: 48px; }
+}

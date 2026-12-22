@@ -2,11 +2,11 @@ import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows, sect
   accountPanel, discussionPanel, confirmClear } from './panels.js';
 import { searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
 import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
-import { iconGroups, iconChoices } from './palette.js';
+import { searchIcons, iconChoices } from './palette.js';
 import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, move, label, commands, commandId, remainingSections,
-  overflow, normalize, contains, matches, allowed } from './navigation.js';
+  overflow, matchingCommands, breadcrumb, contains, matches, allowed } from './navigation.js';
 
-import { loadPreferences, savePreferences, visiblePins, groups, favorites, favoriteOrder,
+import { loadPreferences, savePreferences, visiblePins, groups, favoriteName, objects, hasFavorite, addFavorite, favoriteOrder,
   toggleFavorite, reorderFavorites } from './preferences.js';
 import { important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
@@ -25,7 +25,6 @@ function showModes() {
   document.title='Вариант закрепления';
   app.innerHTML=`<main class="mode-picker">
     <h1>Вариант закрепления</h1>
-    ${primary('mode:section','Закрепление в разделе')}
     ${primary('mode:favorites','Закрепление в избранном')}
     ${primary('mode:general','Закрепление через отдельную настройку')}
   </main>`;
@@ -69,23 +68,24 @@ function selectWindow(index,remove) {
 }
 
 function favoriteRows(layer) {
-  const rows=join(favoriteOrder(favoriteState()).filter(id=>contains(favorites[id],layer.q)), id=>{
+  const rows=join(favoriteOrder(favoriteState()).filter(id=>contains(favoriteName(id),layer.q)), id=>{
     const pinned=favoriteState().pinned.includes(id);
     const pin=action('favoritePin:'+id,img(pinned?'pin':'pin-tilt','small'),'pin-tool',
-      `aria-label="${pinned?'Открепить':'Закрепить'} ${favorites[id]}" aria-pressed="${pinned}"`);
-    return `<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlighted(favorites[id],layer.q))}${layer.sorting?gripButton(id,favorites[id]):''}</div>`;
+      `aria-label="${pinned?'Открепить':'Закрепить'} ${favoriteName(id)}" aria-pressed="${pinned}"`);
+    return `<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlighted(favoriteName(id),layer.q))}${layer.sorting?gripButton(id,favoriteName(id)):''}</div>`;
   });
   return rows || empty;
 }
 function favoriteSheet(layer) {
+  const add=tool('plus','Добавить в избранное','favoriteSearch');
   const sort=tool(layer.sorting?'sort-active':'sort','Настроить порядок','favoriteSort');
   return `<div class="shade"><div class="sheet star" role="dialog" aria-modal="true" aria-label="${titles.star}">
-    ${header(titles.star,layer.direct?close():back(),sort)}${searchBar('Поиск по избранному')}
+    ${header(titles.star,layer.direct?close():back(),add+sort)}${searchBar('Поиск по избранному')}
     <div class="sheet-body">${favoriteRows(layer)}</div></div></div>`;
 }
 function sortable() {
   const layer=layers.find(item=>item.key==='star');
-  return layer ? {draft:favoriteOrder(favoriteState()).filter(id=>contains(favorites[id],layer.q))} : current();
+  return layer ? {draft:favoriteOrder(favoriteState()).filter(id=>contains(favoriteName(id),layer.q))} : current();
 }
 
 const app = document.querySelector('#app');
@@ -97,15 +97,15 @@ let timer;
 const current = () => stack.at(-1);
 const top = () => layers.at(-1);
 const isSettings = key => ['order','labels','add','custom',...sectionPages].includes(key);
-const icons = { history: 'time', search: 'find', more: 'dots' };
+const icons = { history: 'time', search: 'find' };
 const titlesByScreen = {
   labels: 'Вид отображения подписей', order: 'Настройка порядка пунктов',
   custom: 'Добавленные пункты',
-  add: 'Добавить пункт в нижнее меню', config: 'Настройки нижнего меню приложения'
+  add: 'Добавить пункт в нижнее меню'
 };
 const genericIcon = (id, custom = settings.custom.find(item => item.id === id)?.icon) =>
   custom || (commands[id]?.group === 'Создать' ? 'tab-create' :
-    label(id)==='Почта' ? 'mail' : label(id)==='Мои отчеты' ? 'docs' : 'square');
+    label(id)==='Почта' ? 'mail' : 'square');
 
 function symbol(name, context, active=false) {
   if (name === 'square') return '<span class="square"></span>';
@@ -137,7 +137,7 @@ function tabs(active, labels=settings.labels, preview=false) {
     }) + '</nav>';
 }
 
-const highlighted=(name,query=current().q)=>highlight(name,query,current().key==='order');
+const highlighted=(name,query=current().q)=>highlight(name,query);
 
 function desktop() {
   return `<div class="tiles">${join(tiles, ([title,caption,count,icon,tone]) =>
@@ -158,22 +158,23 @@ function sectionRows(id, q) {
     return rows && group(highlighted(title), rows);
   });
 }
-function menuCards(sheet=false) {
-  if (pinMode==='general') return important(preferences,'menu');
-  return byFavorites()?menuImportant(favoriteState(),sheet):'';
+function menuCards(section='menu') {
+  return byFavorites()
+    ? menuImportant(favoriteState(),section,preferences.hidden)
+    : important(preferences,section);
 }
 function sectionMenu(sheet=false, query=current().q) {
   if (query?.trim()) return sectionResults(query,preferences.hidden);
   const ids = remainingSections(settings.tabs);
   if ((sheet || settings.tabs.includes('more')) && !settings.tabs.includes('home')) ids.unshift('home');
-  const cards=sheet?menuCards(true):'';
+  const cards=sheet?menuCards()+rule:'';
   return cards + join(ids, id=>row('open:'+id,label(id),id,!sheet));
 }
 function more(q) {
   if (q.trim()) return sectionMenu();
-  const cards=settings.tabs.includes('menu')?'':menuCards();
+  const cards=settings.tabs.includes('menu')?'':menuCards()+rule;
   return cards + overflow(settings.tabs).map(ids => join(ids, id => {
-    if (id === 'windows' && !matches(settings.tabs,defaults)) {
+    if (id === 'windows' && !matches(tabOrder(settings.tabs),tabOrder(defaults))) {
       return action('open:windows','<span class="number">'+img('window-count')+(windows.size+1)+'</span>'+text(label(id)),'row');
     }
     return row('open:'+id,label(id),icons[id] || id, ['menu','people','service'].includes(id));
@@ -188,11 +189,33 @@ function discussions(q) {
     `<span class="face">${img(avatar,'avatar')}${status?img(status,'status'):''}</span>
      ${text(highlighted(name))}${i<2 ? img('read'):''}`, 'row discussion'):'');
 }
+const withPath=(title,path)=>text(title+'<small>'+path+'</small>');
+const resultGroup=(title,rows)=>rows?group(title,rows):'';
+function addResult(act,title,path,q,added=false) {
+  return action(act,withPath(highlight(title,q),path)+img(added?'check-on':'important-add','small'),
+    'row detail result',added?'disabled aria-label="Уже в избранном"':'');
+}
+
+function favoriteSearchRows(layer) {
+  const q=layer.q.trim();
+  if (!q) {
+    return '<p class="hint">Выберите пункт, чтобы добавить его в избранное.</p>'+
+      panelRows(layer,session,preferences.hidden);
+  }
+  const result=(id,path)=>addResult('addFavorite:'+id,favoriteName(id),path,q,hasFavorite(favoriteState(),id));
+  const items=matchingCommands(q,preferences.hidden);
+  const other=Object.keys(objects).filter(id=>contains(favoriteName(id),q));
+  return [
+    resultGroup('Пункты навигации',join(items,id=>result(id,breadcrumb(id)))),
+    resultGroup('Другие совпадения',join(other,id=>result(id,objects[id][1])))
+  ].filter(Boolean).join(rule) || empty;
+}
+
 function orderRows(page) {
-  const selected = page.draft;
-  const searchMatch = id => normalize(label(id)).startsWith(normalize((page.q || '').trim()));
-  const available = [...settings.custom.map(item=>item.id), ...standard]
-    .filter(id=> !selected.includes(id) && searchMatch(id));
+  const selected=page.draft;
+  const q=page.q?.trim() || '';
+  const custom=settings.custom.map(item=>item.id);
+  const available=id=>!selected.includes(id) && contains(label(id),q);
   const renderItem = id => {
     const checked = selected.includes(id);
     const locked = checked ? id==='more' || selected.length===1 : tabOrder(selected).length===5;
@@ -201,16 +224,23 @@ function orderRows(page) {
     let glyph = id==='more'?img('order-more'):symbol(icon,checked?'order':'row');
     if (!checked && id==='windows') glyph=`<span class="number">${img(locked?'window-disabled':'window-count')}${windows.size+1}</span>`;
     if (!checked && id==='team' && locked) glyph=img('order-team','small');
-    const caption = text(highlighted(label(id)));
-    const choice = action('toggle:'+id,check+`<span class="glyph">${glyph}</span>`+caption,'choice',
+    const detail=!checked && commands[id];
+    const title=highlight(label(id),q);
+    const caption=detail?withPath(title,breadcrumb(id)):text(title);
+    const choice = action('toggle:'+id,check+`<span class="glyph">${glyph}</span>`+caption,detail?'choice detail':'choice',
       `role="checkbox" aria-checked="${checked}" aria-label="${label(id)}" ${locked?'disabled':''}`);
     const grip = checked ? gripButton(id,label(id)):'';
     return `<div class="option" data-item="${id}">${choice}${grip}</div>`;
   };
-  const results = available.length ? join(available,renderItem) : page.q && !selected.some(searchMatch) ? empty : '';
+  const results=[
+    resultGroup('Добавленные мной',join(custom.filter(available),renderItem)),
+    resultGroup('Доступные по умолчанию',join(standard.filter(available),renderItem)),
+    resultGroup('Другие пункты навигации',join(matchingCommands(q,custom),
+      id=>addResult('new:'+id,label(id),breadcrumb(id),q)))
+  ].filter(Boolean).join(rule);
   const hint=selected.includes('more')?'Выберите от 1 до 5 пунктов':'Выберите от 1 до 4 пунктов';
   return `<h2>${hint}</h2><div class="chosen">${join(selected,renderItem)}</div>
-    ${rule}<div class="available" role="region" aria-label="Доступные пункты">${results}</div>`;
+    ${rule}<div class="available" role="region" aria-label="Доступные пункты">${results || (selected.some(id=>contains(label(id),q))?'':empty)}</div>`;
 }
 function labelOptions(page) {
   return `<h2>Вы можете настроить отображение подписей у нижнего меню приложения</h2>` +
@@ -224,7 +254,7 @@ function labelOptions(page) {
 function customItems() {
   if (!settings.custom.length) return '<p class="empty">Добавленных пунктов пока нет</p>';
   return join(settings.custom,({id})=>action('editCustom:'+id,
-    symbol(genericIcon(id),'row')+text(label(id))+img('edit-pin'),'row'));
+    symbol(genericIcon(id),'row')+withPath(label(id),breadcrumb(id))+img('edit-pin'),'row detail'));
 }
 function orderOptions() {
   const enabled=current().draft.includes('more');
@@ -240,16 +270,16 @@ function confirmRemoval() {
 }
 function addForm(page) {
   const { id, icon } = page;
-  return picker('Пункт панели нижнего меню','pick',label(id),'Выберите пункт') +
+  return picker('Пункт панели нижнего меню','pick',id && label(id)+' / '+label(commands[id].section),'Выберите пункт') +
     picker('Иконка для пункта','icons',iconChoices[icon],'Выберите иконку',icon?symbol(icon,'row'):'') +
-    `<h2>Предпросмотр</h2><p>Если Вы не выберете иконку для пункта нижнего меню, то она подставится платформой автоматически</p>` +
+    `<h2>Предпросмотр</h2><p>Можно выбрать иконку или оставить стандартную</p>` +
     card(`<div class="sample">${symbol(genericIcon(id,icon),'tab')}<span>${label(id)||'Название пункта'}</span></div>`);
 }
 function footer(page) {
   if (sectionPages.includes(page.key)) return sectionFooter(page,preferences);
   if (page.key==='order') {
     return primary('apply','Применить',allowed(page.draft) && !matches(page.draft,settings.tabs)) +
-      primary('reset','Сбросить до настроек по-умолчанию', !matches(settings.tabs,defaults) || settings.custom.length>0, 'secondary');
+      primary('reset','Сбросить до настроек по-умолчанию', !matches(settings.tabs,tabOrder(defaults)) || settings.custom.length>0, 'secondary');
   }
   if (page.key==='labels') return primary('apply','Применить',page.draft!==settings.labels);
   if (page.key==='add' && page.original) {
@@ -271,14 +301,13 @@ function sheetContent(layer) {
       row('list:Настройки внешнего вида','Настройки внешнего вида','picture') +
       row('list:Выбор начальной страницы','Выбор начальной страницы','home') +
       row('list:Расширенные настройки','Расширенные настройки','tools') +
-      row('config','Настройка нижнего меню приложения','menu',true) +
-      (pinMode==='general'?row('menuPins',menuPinsTitle,'pin',true):'') +
+      row('settings:order',titlesByScreen.order,'panel') +
+      row('settings:labels',titlesByScreen.labels,'pencil') +
+      (pinMode==='general'?row('menuPins',menuPinsTitle,'pin'):'') +
       row('modes','Вариант закрепления','pin',true) + rule +
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
       row('list:Войти на другом устройстве','Войти на другом устройстве','exit');
-    case 'config': return heading(titlesByScreen.config) +
-      row('settings:order',titlesByScreen.order,'panel') + row('settings:labels',titlesByScreen.labels,'pencil');
     case 'people': return discussionPanel(layer.direct);
     case 'profile': return accountPanel(session);
     case 'pick': return heading('Выберите раздел меню',true) +
@@ -291,26 +320,28 @@ function sheetContent(layer) {
     }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
-    default: return sectionSheet(layer,current(),preferences,pinMode!=='section');
+    default: return sectionSheet(layer,current(),preferences);
   }
 }
+function iconButtons(layer) {
+  const choices=searchIcons(layer.q);
+  if (!choices.length) return empty;
+  return `<div class="palette">${join(choices,id=>
+    action('icon:'+id,img(id),'card',`aria-pressed="${layer.icon===id}" aria-label="${iconChoices[id]}"`))}</div>`;
+}
 function iconSheet(layer) {
-  const groups = join(iconGroups, ([title, items]) => {
-    const buttons = join(Object.entries(items), ([id, name]) =>
-      action('icon:'+id,img(id),'card',`aria-pressed="${layer.icon===id}" aria-label="${name}"`));
-    return group(title, `<div class="palette">${buttons}</div>`);
-  });
-  return `<div class="shade picker"><div class="sheet icons" role="dialog" aria-modal="true" aria-label="Выберите иконку для раздела">
+  return `<div class="shade picker"><div class="sheet icons ${layer.expanded?'expanded':''}" role="dialog" aria-modal="true" aria-label="Выберите иконку для раздела">
     <div class="sheet-head">
-      ${action('expand','<span></span>','pull','aria-expanded="false" aria-label="Развернуть на весь экран"')}
+      ${action('expand','<span></span>','pull',`aria-expanded="${!!layer.expanded}" aria-label="${layer.expanded?'Свернуть':'Развернуть на весь экран'}"`)}
       ${header('Выберите иконку для раздела')}
     </div>
-    <div class="sheet-body">${groups}</div>
+    ${searchBar('Поиск')}
+    <div class="sheet-body">${iconButtons(layer)}</div>
     <footer>${primary('choose','Выбрать',!!layer.icon)}</footer>
   </div></div>`;
 }
 function overlay(layer) {
-  if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden);
+  if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden,layer.adding?favoriteSearchRows(layer):undefined);
   if (layer.key==='clearAlerts') return confirmClear();
   if (layer.key==='star') return favoriteSheet(layer);
   if (layer.key==='deleteCustom') return confirmRemoval();
@@ -336,7 +367,7 @@ function body(page) {
   if (sections[key]) {
     const rows=sectionRows(key,q);
     if (q.trim()) return rows || empty;
-    return (pinMode==='section'?important(preferences,key):'') +
+    return menuCards(key) +
       (rows || '<p class="empty">Все пункты скрыты. Вернуть их можно в настройках раздела.</p>');
   }
   switch (key) {
@@ -354,7 +385,7 @@ function body(page) {
 }
 function toolbar(page) {
   const {key}=page;
-  const gear=tool('gear','Настройки','config');
+  const gear=tool('gear','Настройки','open:service');
   const dots=tool('dots','Дополнительные действия','open:service');
   const find=tool('magnifier','Поиск','startSearch');
   if (sectionPages.includes(key)) return sectionHeader(page,preferences);
@@ -407,7 +438,7 @@ function render(focus=false) {
     if (sameSheet) app.querySelector('.sheet').style.animation='none';
     const sheet=app.querySelector('.sheet-body');
     if (sheet) sheet.scrollTop=layer.scroll || 0;
-    if (layer.key==='icons') {
+    if (layer.key==='icons' && !focus) {
       sheet.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
     }
     const search=app.querySelector('.shade input');
@@ -510,6 +541,7 @@ function dispatch(act) {
   notice.replaceChildren();
   switch(type) {
     case 'mode':
+      if (!['general','favorites'].includes(arg)) return;
       pinMode=arg;
       return home();
     case 'modes': return showModes();
@@ -542,9 +574,19 @@ function dispatch(act) {
     case 'closeWindow': return selectWindow(Number(arg),true);
     case 'favorite': {
       const origin=top()?.key==='star'?'star':'menu';
-      return push({key:'list',title:favorites[arg],active:settings.tabs.includes(origin)?origin:'more'});
+      return push({key:'list',title:favoriteName(arg),returnTo:layers,active:settings.tabs.includes(origin)?origin:page.active});
     }
-    case 'manageFavorites': return show('star',{direct:true,q:'',fromImportant:true});
+    case 'manageFavorites': return show('star',{direct:false,q:'',fromImportant:true});
+    case 'favoriteSearch': return show('search',{q:'',adding:true});
+    case 'addFavorite': {
+      if (!top()?.adding) return;
+      if (!addFavorite(favoriteState(),arg)) return flash('Этот пункт уже в избранном');
+      rememberQuery(session,top().q);
+      layers.pop();
+      Object.assign(top(),{q:'',sorting:false,scroll:0});
+      persist();
+      return render();
+    }
     case 'favoritePin':
       toggleFavorite(favoriteState(),arg,byFavorites());
       persist();
@@ -557,7 +599,7 @@ function dispatch(act) {
       return push({key:'pins',section:'menu',returnTo:layers});
     case 'sectionSettings': return show('sectionSettings');
     case 'section':
-      if (arg==='pins' && pinMode!=='section') return;
+      if (arg!=='visibility') return;
       return push({key:arg,section:page.key});
     case 'visibilityEdit': {
       const {name,ids}=groups(page.section)[arg];
@@ -598,7 +640,7 @@ function dispatch(act) {
         pins.splice(index,1);
       } else {
         const pin={id:page.id,color:page.color};
-        if (index===-1) pins.push(pin);
+        if (index===-1) pins.unshift(pin);
         else pins[index]=pin;
       }
       persist();
@@ -612,7 +654,6 @@ function dispatch(act) {
       return goBack();
     }
     case 'demo': return flash('В прототипе доступна только навигация');
-    case 'config': return show('config');
     case 'orderOptions': case 'deleteCustom': return show(type);
     case 'toggleMore':
       page.draft=toggleMore(page.draft);
@@ -647,7 +688,7 @@ function dispatch(act) {
       return;
     case 'reset': return show('confirm',{reset:true});
     case 'restart':
-      settings.tabs=top().reset?[...defaults]:[...page.draft];
+      settings.tabs=top().reset?tabOrder(defaults):[...page.draft];
       if (top().reset) settings.custom=[];
       save();
       return home();
@@ -657,7 +698,7 @@ function dispatch(act) {
       page.scroll=0;
       return render(true);
     case 'clear':
-      if (['star','search','history','menu'].includes(top()?.key)) {
+      if (['star','search','history','menu','icons'].includes(top()?.key)) {
         top().scroll=0;
         top().q='';
         return render(true);
@@ -665,14 +706,22 @@ function dispatch(act) {
       page.q='';
       page.scroll=0;
       return render(true);
-    case 'toggle': return updateOrder(toggle(page.draft,arg));
+    case 'toggle': {
+      const draft=toggle(page.draft,arg);
+      if (page.search && draft.length>page.draft.length) {
+        Object.assign(page,{search:false,q:'',scroll:0,draft});
+        return render();
+      }
+      return updateOrder(draft);
+    }
     case 'handle': return show('position',{id:arg});
     case 'position': {
       const id=layers.pop().id;
       const {draft}=sortable();
       return updateOrder(move(draft,draft.indexOf(id),Number(arg)));
     }
-    case 'new': return push({key:'add',icon:''});
+    case 'new':
+      return push({key:'add',icon:'',id:arg,title:arg?'Добавить пункт в список':titlesByScreen.add});
     case 'pick': return show('pick');
     case 'pickSection': return show('groups',{section:arg});
     case 'pickGroup': return show('items',{section:top().section,index:Number(arg)});
@@ -684,10 +733,11 @@ function dispatch(act) {
       layers=[];
       return render();
     case 'icons':
-      return show('icons',{icon:page.icon});
+      return show('icons',{icon:page.icon,q:''});
     case 'expand': return setExpanded(!top().expanded);
     case 'icon': {
       top().icon=arg;
+      app.querySelector('.icons input')?.blur();
       app.querySelector('.palette [aria-pressed="true"]')?.setAttribute('aria-pressed','false');
       app.querySelector('[data-act="icon:'+arg+'"]').setAttribute('aria-pressed','true');
       app.querySelector('.icons .wide').disabled=false;
@@ -702,7 +752,7 @@ function dispatch(act) {
       settings.custom.unshift({id:page.id,icon:page.icon});
       save();
       stack.pop();
-      current().scroll=0;
+      Object.assign(current(),{scroll:0,q:'',search:false});
       return render();
   }
 }
@@ -711,6 +761,7 @@ app.addEventListener('change',event=>{
   if (event.target.matches('.profile select')) session.status=event.target.value;
 });
 app.addEventListener('focusin',event=>{
+  if (event.target.matches('.icons input')) return setExpanded(true);
   if (!event.target.matches('.sheet.menu input') || top().expanded) return;
   const sheet=event.target.closest('.sheet');
   const height=sheet.offsetHeight;
@@ -729,6 +780,8 @@ app.addEventListener('input',event=>{
     layer.q=event.target.value;
     const sheet=app.querySelector('.sheet-body');
     if (layer.key==='menu') sheet.innerHTML=sectionMenu(true,layer.q) || empty;
+    else if (layer.key==='icons') sheet.innerHTML=iconButtons(layer);
+    else if (layer.adding) sheet.innerHTML=favoriteSearchRows(layer);
     else sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden);
     sheet.scrollTop=layer.scroll=0;
     return;
@@ -762,7 +815,7 @@ let ignoreClick=false;
 app.addEventListener('click',event=>{
   if (ignoreClick && event.detail) return;
   if (event.target.matches('.shade')) {
-    if (['confirm','clearAlerts'].includes(top().key) || top().fromImportant) return goBack();
+    if (['confirm','clearAlerts'].includes(top().key) || top().fromImportant || top().adding) return goBack();
     layers=[];
     return render();
   }
@@ -790,7 +843,7 @@ app.addEventListener('pointerdown',event=>{
   const grip=event.target.closest('.grip');
   const handle=event.target.closest('.sheet-head');
   const sheet=event.target.closest('.sheet-body');
-  if (handle && !event.target.closest('.tool')) {
+  if (handle && !event.target.closest('.tool, .searchbar')) {
     const picker=handle.parentElement;
     drag={picker,y:event.clientY,height:picker.offsetHeight,id:event.pointerId};
     event.target.setPointerCapture(event.pointerId);
@@ -841,7 +894,7 @@ function endDrag(event) {
   }
   if (event.type==='pointercancel') return render();
   if (dismiss) {
-    if (top()?.fromImportant) return goBack();
+    if (top()?.fromImportant || top()?.adding) return goBack();
     layers=[];
     return render();
   }
@@ -872,7 +925,7 @@ app.addEventListener('touchend',event=>{
     return;
   }
   if (clientY-sheetTouch.y>75 && Math.abs(clientX-sheetTouch.x)<55 && sheetTouch.sheet.scrollTop<=0) {
-    if (top()?.fromImportant) goBack();
+    if (top()?.fromImportant || top()?.adding) goBack();
     else { layers=[]; render(); }
   }
   sheetTouch=null;

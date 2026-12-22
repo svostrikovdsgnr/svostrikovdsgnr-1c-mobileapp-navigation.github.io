@@ -9,7 +9,7 @@ const statuses=['Доступен','Занят','Отошел','Не беспо�
 export function createSession() {
   const entry=title=>({title,time:'12:22'});
   return {
-    recent:['Мои отчеты','Календарь','карточка','карточка'],
+    recent:['Мои документы','Календарь','Мои отчеты','Задачи мне'],
     today:['Мои отчеты','Почта'].map(entry),
     yesterday:['Шаблоны писем','Видеозвонок'].map(entry),
     status:statuses[0], notification:true
@@ -63,15 +63,15 @@ export function panelRows(layer,session,hidden) {
     `<span><strong>${person}</strong><span>Текст сообщения</span><time>12:22</time></span>`,'notification');
 }
 
-export function tallPanel(layer,session,hidden) {
+export function tallPanel(layer,session,hidden,content) {
   const {key,direct}=layer;
   let heading;
-  if (key==='search') heading=searchBar('Поиск',true);
+  if (key==='search') heading=searchBar(layer.adding?'Поиск по приложению':'Поиск',true);
   else if (key==='history') heading=header(titles.history,direct?close():back())+searchBar('Поиск по истории');
   else heading=header(titles.alert,direct?close():back(),
     session.notification?tool('clear-alerts','Очистить оповещения','clearAlerts'):placeholderTool('clear-alerts','Очистить оповещения'));
   return `<div class="shade"><div class="sheet tall ${key}" role="dialog" aria-modal="true" aria-label="${titles[key]}">
-    ${heading}<div class="sheet-body">${panelRows(layer,session,hidden)}</div></div></div>`;
+    ${heading}<div class="sheet-body">${content ?? panelRows(layer,session,hidden)}</div></div></div>`;
 }
 
 export function confirmClear() {
