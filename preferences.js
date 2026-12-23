@@ -51,20 +51,58 @@ function readFavorites(saved,ids) {
   return {order,pinned:unique(saved?.pinned,id=>order.includes(id))};
 }
 
+// У трех сценариев отдельные списки. В комбо булавка и строка настроек
+// используют один и тот же pinned, ручные карточки хранятся отдельно.
+function readPins(list, excluded=[]) {
+  const menu=[];
+  for (const pin of Array.isArray(list)?list:[]) {
+    if (typeof pin?.id==='string' && Object.hasOwn(commands,pin.id)
+      && typeof pin.color==='string' && Object.hasOwn(colors,pin.color)
+      && !excluded.includes(pin.id) && !menu.some(item=>item.id===pin.id)) {
+      menu.push({id:pin.id,color:pin.color});
+    }
+  }
+  return {menu};
+}
+
+function readCombo(saved) {
+  const combo=readFavorites(saved,Object.keys(favorites));
+  combo.pins=readPins(saved?.pins?.menu,combo.pinned.map(favoriteCommand));
+  combo.cardColors={};
+  for (const id of combo.pinned) {
+    const color=saved?.cardColors?.[id];
+    if (typeof color==='string' && Object.hasOwn(colors,color)) combo.cardColors[id]=color;
+  }
+  return combo;
+}
+
+export function favoritePath(id) {
+  const command=favoriteCommand(id);
+  return command?breadcrumb(command):favoriteSource(id);
+}
+
+export function comboFavorites(state,section='menu') {
+  return state.combined.pinned.filter(id=>{
+    const command=favoriteCommand(id);
+    return !state.hidden.includes(command) && (section==='menu'||commands[command]?.section===section);
+  });
+}
+
+export function toggleComboPin(combo,id) {
+  if (!combo.order.includes(id)) return false;
+  if (combo.pins.menu.some(pin=>pin.id===favoriteCommand(id))) return false;
+  toggleFavorite(combo,id,true);
+  if (!combo.pinned.includes(id)) delete combo.cardColors[id];
+  return true;
+}
+
 export function loadPreferences() {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* Используем начальные значения. */ }
   const hidden = unique(saved?.hidden, id => Object.hasOwn(commands,id));
-  const pins = {menu:[]};
-  const list=saved?.pins?.menu;
-  for (const pin of Array.isArray(list)?list:[]) {
-    if (typeof pin?.id==='string' && Object.hasOwn(commands,pin.id)
-      && typeof pin.color==='string' && Object.hasOwn(colors,pin.color)
-      && !pins.menu.some(item=>item.id===pin.id)) {
-      pins.menu.push({id:pin.id,color:pin.color});
-    }
-  }
-  return {hidden, pins, ...readFavorites(saved,['reports','email','task']),
+  const pins=readPins(saved?.pins?.menu);
+  const combo=readCombo(saved?.combo);
+  return {hidden, pins, combo, ...readFavorites(saved,['reports','email','task']),
     menuFavorites:readFavorites(saved?.menuFavorites,Object.keys(favorites))};
 }
 

@@ -1,4 +1,4 @@
-import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, favoriteOrder } from '../preferences.js';
+import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, toggleComboPin, favoritePath, favoriteOrder } from '../preferences.js';
 import { createSession, panelRows, rememberQuery, rememberVisit, tallPanel } from '../panels.js';
 import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
@@ -365,4 +365,69 @@ test('Добавление команды в избранное и закреп�
   toggleFavorite(fav,id,true);
   assert(hasFavorite(fav,id));
   assert.match(menuImportant(fav),/pin-hint/);
+});
+
+test('Комбо сохраняет путь команды, при откреплении оставляет избранное и ручную карточку', () => {
+  const {combo}=loadPreferences();
+  const state={combined:combo,pins:combo.pins,hidden:[]};
+  const letter=Object.keys(commands).find(id=>commands[id].name==='Письмо' && commands[id].section==='mail');
+  combo.pins.menu.push({id:letter,color:'Красный'});
+  assert.ok(toggleComboPin(combo,'daily'));
+  combo.cardColors.daily='Синий';
+  assert.equal(favoritePath('daily'),'Создать / Учет времени');
+  assert.equal(favoritePath('profileCard'),'Контакты');
+  assert.match(important(state,'menu'),/Создать \/ Учет времени.*Создать \/ Почта/);
+  assert.ok(toggleComboPin(combo,'daily'));
+  assert.ok(hasFavorite(combo,'item-time-1-0'));
+  assert.deepEqual(combo.cardColors,{});
+  assert.doesNotMatch(important(state,'menu'),/Ежедневный отчет/);
+  assert.match(important(state,'menu'),/Письмо/);
+  assert.equal(hasFavorite(combo,letter),false);
+});
+
+test('Комбо исключает дубли между ручными карточками и избранным в обе стороны', () => {
+  const {combo}=loadPreferences();
+  const state={combined:combo,pins:combo.pins,hidden:[]};
+  const list=()=>sectionSheet({key:'pinItems',section:'time',index:1},{key:'pinEdit',section:'menu'},state);
+  assert.match(list(),/pinChoose:item-time-1-0/);
+  toggleComboPin(combo,'daily');
+  assert.doesNotMatch(list(),/pinChoose:item-time-1-0/);
+  toggleComboPin(combo,'daily');
+  combo.pins.menu.push({id:'item-time-1-0',color:'Синий'});
+  assert.equal(toggleComboPin(combo,'daily'),false);
+  assert.deepEqual(combo.pinned,[]);
+});
+
+test('Комбо учитывает обе группы в карусели, фильтрах разделов и скрытии', () => {
+  const {combo}=loadPreferences();
+  const state={combined:combo,pins:combo.pins,hidden:[]};
+  for (const id of ['daily','reports','email','files']) toggleComboPin(combo,id);
+  combo.pins.menu.push({id:'item-main-0-9',color:'Синий'});
+  assert.match(important(state,'menu'),/carousel/);
+  assert.doesNotMatch(important(state,'time'),/item-main-0-9|favorite:email/);
+  assert.match(important(state,'time'),/favorite:daily/);
+  state.hidden.push('item-time-1-0');
+  assert.doesNotMatch(important(state,'menu'),/carousel|favorite:daily/);
+});
+
+test('После перезапуска комбо восстанавливает свои цвета и не меняет другие варианты', () => {
+  const prev=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  let saved;
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:()=>saved,setItem:(_,value)=>{saved=value;}
+  }});
+  try {
+    const prefs=loadPreferences();
+    toggleComboPin(prefs.combo,'daily');
+    prefs.combo.cardColors.daily='Синий';
+    prefs.combo.pins.menu.push({id:'item-main-0-9',color:'Красный'});
+    assert.ok(savePreferences(prefs));
+    const restored=loadPreferences();
+    assert.deepEqual(restored.combo,prefs.combo);
+    assert.deepEqual(restored.pins.menu,[]);
+    assert.deepEqual(restored.menuFavorites.pinned,[]);
+  } finally {
+    if (prev) Object.defineProperty(globalThis,'localStorage',prev);
+    else delete globalThis.localStorage;
+  }
 });

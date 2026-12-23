@@ -1,6 +1,6 @@
 // Область кэша ограничена этим проектом на GitHub Pages.
 const prefix = 'navigation-' + self.registration.scope + '-';
-const version = prefix + 'v10';
+const version = prefix + 'v11';
 const shell = [
   './', './index.html', './app.css', './app.js', './catalog.js', './navigation.js', './palette.js',
   './preferences.js', './ui.js', './section-ui.js', './panels.js',

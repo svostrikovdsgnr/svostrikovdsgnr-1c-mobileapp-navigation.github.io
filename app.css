@@ -674,3 +674,12 @@ section:has(.important) h2 .tool { position: absolute; right: -10px; top: -6px; 
   .order .available .option,.order .available .choice { height: auto; }
   .order .available .detail { min-height: 48px; }
 }
+
+/* Обе группы в общей настройке закрепления */
+.pins section h2 { padding: 0; position: relative; }
+.pins section h2 .tool { position: absolute; top: -8px; right: -10px; }
+.favorite-setting { display: flex; align-items: center; }
+.favorite-setting .row { flex: 1; min-width: 0; }
+.favorite-setting .tool { margin-right: -10px; height: 48px; }
+.favorite-setting small,.pins section small { color: #66666e; }
+.pins .hint { color: #66666e; }

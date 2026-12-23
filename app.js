@@ -7,7 +7,7 @@ import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, m
   overflow, matchingCommands, breadcrumb, contains, matches, allowed } from './navigation.js';
 
 import { loadPreferences, savePreferences, visiblePins, groups, favoriteName, objects, hasFavorite, addFavorite, favoriteOrder,
-  toggleFavorite, reorderFavorites } from './preferences.js';
+  toggleFavorite, toggleComboPin, reorderFavorites } from './preferences.js';
 import { important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
 
@@ -16,7 +16,11 @@ const panels=['search','history','alert'];
 const preferences = loadPreferences();
 let pinMode;
 const byFavorites = () => pinMode==='favorites';
-const favoriteState = () => byFavorites()?preferences.menuFavorites:preferences;
+const combined = () => pinMode==='combo';
+const favoriteState = () => combined()?preferences.combo:byFavorites()?preferences.menuFavorites:preferences;
+const pinState = () => combined()
+  ? {hidden:preferences.hidden,pins:preferences.combo.pins,combined:preferences.combo}
+  : preferences;
 function showModes() {
   pinMode=undefined;
   windows.clear();
@@ -27,6 +31,7 @@ function showModes() {
     <h1>Вариант закрепления</h1>
     ${primary('mode:favorites','Закрепление в избранном')}
     ${primary('mode:general','Закрепление через отдельную настройку')}
+    ${primary('mode:combo','комбо-настройка')}
   </main>`;
   resize();
 }
@@ -161,7 +166,7 @@ function sectionRows(id, q) {
 function menuCards(section='menu') {
   return byFavorites()
     ? menuImportant(favoriteState(),section,preferences.hidden)
-    : important(preferences,section);
+    : important(pinState(),section);
 }
 function sectionMenu(sheet=false, query=current().q) {
   if (query?.trim()) return sectionResults(query,preferences.hidden);
@@ -276,7 +281,7 @@ function addForm(page) {
     card(`<div class="sample">${symbol(genericIcon(id,icon),'tab')}<span>${label(id)||'Название пункта'}</span></div>`);
 }
 function footer(page) {
-  if (sectionPages.includes(page.key)) return sectionFooter(page,preferences);
+  if (sectionPages.includes(page.key)) return sectionFooter(page,pinState());
   if (page.key==='order') {
     return primary('apply','Применить',allowed(page.draft) && !matches(page.draft,settings.tabs)) +
       primary('reset','Сбросить до настроек по-умолчанию', !matches(settings.tabs,tabOrder(defaults)) || settings.custom.length>0, 'secondary');
@@ -303,7 +308,7 @@ function sheetContent(layer) {
       row('list:Расширенные настройки','Расширенные настройки','tools') +
       row('settings:order',titlesByScreen.order,'panel') +
       row('settings:labels',titlesByScreen.labels,'pencil') +
-      (pinMode==='general'?row('menuPins',menuPinsTitle,'pin'):'') +
+      (!byFavorites()?row('menuPins',menuPinsTitle,'pin'):'') +
       row('modes','Вариант закрепления','pin',true) + rule +
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
@@ -320,7 +325,7 @@ function sheetContent(layer) {
     }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
-    default: return sectionSheet(layer,current(),preferences);
+    default: return sectionSheet(layer,current(),pinState());
   }
 }
 function iconButtons(layer) {
@@ -363,7 +368,7 @@ function overlay(layer) {
 
 function body(page) {
   const {key,q=''}=page;
-  if (sectionPages.includes(key)) return sectionBody(page,preferences);
+  if (sectionPages.includes(key)) return sectionBody(page,pinState());
   if (sections[key]) {
     const rows=sectionRows(key,q);
     if (q.trim()) return rows || empty;
@@ -388,7 +393,7 @@ function toolbar(page) {
   const gear=tool('gear','Настройки','open:service');
   const dots=tool('dots','Дополнительные действия','open:service');
   const find=tool('magnifier','Поиск','startSearch');
-  if (sectionPages.includes(key)) return sectionHeader(page,preferences);
+  if (sectionPages.includes(key)) return sectionHeader(page,pinState());
   if (page.search) return searchBar('Поиск',true);
   if (key==='home') return header(titles.home,'',placeholderTool('gear','Настройки')+placeholderTool('dots','Еще'));
   if (key==='list' || key==='add' || key==='custom') {
@@ -541,7 +546,7 @@ function dispatch(act) {
   notice.replaceChildren();
   switch(type) {
     case 'mode':
-      if (!['general','favorites'].includes(arg)) return;
+      if (!['general','favorites','combo'].includes(arg)) return;
       pinMode=arg;
       return home();
     case 'modes': return showModes();
@@ -588,14 +593,19 @@ function dispatch(act) {
       return render();
     }
     case 'favoritePin':
-      toggleFavorite(favoriteState(),arg,byFavorites());
+      if (combined()) {
+        if (!toggleComboPin(preferences.combo,arg)) {
+          return flash('Пункт уже закреплен вручную','Изменить его можно в настройке важных пунктов меню');
+        }
+      } else toggleFavorite(favoriteState(),arg,byFavorites());
+      if (page.key==='pins' && !top()) rememberScroll();
       persist();
       return render();
     case 'favoriteSort':
       top().sorting=!top().sorting;
       return render();
     case 'menuPins':
-      if (pinMode!=='general') return;
+      if (byFavorites()) return;
       return push({key:'pins',section:'menu',returnTo:layers});
     case 'sectionSettings': return show('sectionSettings');
     case 'section':
@@ -619,21 +629,29 @@ function dispatch(act) {
       flash('Изменение применено','Настройки видимости пунктов сохранены');
       return persist();
     case 'pinEdit': {
-      const pin=preferences.pins[page.section].find(pin=>pin.id===arg);
+      const pin=pinState().pins[page.section].find(pin=>pin.id===arg);
       return push({key:type,section:page.section,original:arg,...pin});
     }
     case 'pinOrder':
-      return push({key:type,section:page.section,draft:visiblePins(preferences,page.section).map(pin=>pin.id)});
+      return push({key:type,section:page.section,draft:visiblePins(pinState(),page.section).map(pin=>pin.id)});
+    case 'favoriteColor':
+      if (combined() && preferences.combo.pinned.includes(arg)) return show('pinColors',{favorite:arg});
+      return;
     case 'pinSections': case 'pinColors': case 'pinDelete': return show(type);
     case 'pinGroups': return show(type,{section:arg || page.section});
     case 'pinItems': return show(type,{section:top().section,index:Number(arg)});
     case 'pinChoose': case 'pinColor':
+      if (type==='pinColor' && top()?.favorite) {
+        preferences.combo.cardColors[top().favorite]=arg;
+        persist();
+        return goBack();
+      }
       if (type==='pinChoose') page.id=arg;
       else page.color=arg;
       layers=[];
       return render();
     case 'pinSave': case 'pinRemove': {
-      const pins=preferences.pins[page.section];
+      const pins=pinState().pins[page.section];
       const index=pins.findIndex(pin=>pin.id===page.original);
       if (type==='pinRemove') {
         layers=[];
@@ -647,9 +665,9 @@ function dispatch(act) {
       return goBack();
     }
     case 'pinReorder': {
-      const pins=preferences.pins[page.section];
+      const pins=pinState().pins[page.section];
       const sorted=page.draft.map(id=>pins.find(pin=>pin.id===id));
-      preferences.pins[page.section]=pins.map(pin=>preferences.hidden.includes(pin.id)?pin:sorted.shift());
+      pinState().pins[page.section]=pins.map(pin=>preferences.hidden.includes(pin.id)?pin:sorted.shift());
       persist();
       return goBack();
     }
