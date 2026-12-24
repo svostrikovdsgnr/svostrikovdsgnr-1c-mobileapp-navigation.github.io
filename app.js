@@ -1,14 +1,14 @@
 import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows, sectionResults,
-  accountPanel, discussionPanel, confirmClear } from './panels.js';
-import { searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
+  accountPanel, discussionPanel, confirmClear, commandIcon } from './panels.js';
+import { escapeText, searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
 import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
 import { searchIcons, iconChoices } from './palette.js';
 import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, move, label, commands, commandId, remainingSections,
   overflow, matchingCommands, breadcrumb, contains, matches, allowed } from './navigation.js';
 
-import { loadPreferences, savePreferences, visiblePins, groups, favoriteName, objects, hasFavorite, addFavorite, favoriteOrder,
-  toggleFavorite, toggleComboPin, reorderFavorites } from './preferences.js';
-import { important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
+import { loadPreferences, savePreferences, visiblePins, groups, favoriteName, objects, colors, changeFavoritePin, removeFavorite, atLimit, importantIds, addFavorite, favoriteOrder,
+  toggleFavorite, reorderFavorites } from './preferences.js';
+import { swatch, important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
   sectionSheet, deleteDialog } from './section-ui.js';
 
 let session=createSession();
@@ -16,11 +16,9 @@ const panels=['search','history','alert'];
 const preferences = loadPreferences();
 let pinMode;
 const byFavorites = () => pinMode==='favorites';
-const combined = () => pinMode==='combo';
-const favoriteState = () => combined()?preferences.combo:byFavorites()?preferences.menuFavorites:preferences;
-const pinState = () => combined()
-  ? {hidden:preferences.hidden,pins:preferences.combo.pins,combined:preferences.combo}
-  : preferences;
+const favoriteState = () => byFavorites()?preferences.menuFavorites:preferences;
+const favoriteTitle = id => favoriteName(id,favoriteState());
+const limitMessage = () => flash('Максимальное количество важных пунктов — 6');
 function showModes() {
   pinMode=undefined;
   windows.clear();
@@ -29,9 +27,8 @@ function showModes() {
   document.title='Вариант закрепления';
   app.innerHTML=`<main class="mode-picker">
     <h1>Вариант закрепления</h1>
-    ${primary('mode:favorites','Закрепление в избранном')}
-    ${primary('mode:general','Закрепление через отдельную настройку')}
-    ${primary('mode:combo','комбо-настройка')}
+    ${primary('mode:general','Закрепление через отдельные настройки')}
+    ${primary('mode:favorites','Закрепление через избранное')}
   </main>`;
   resize();
 }
@@ -72,17 +69,47 @@ function selectWindow(index,remove) {
   render();
 }
 
+function swipeRow(content,actions,wide=false) {
+  return `<div class="swipe${wide?' wide-actions':''}"><div class="swipe-actions">${actions}</div>
+    <div class="swipe-content">${content}</div></div>`;
+}
+function customSwipe(content,id) {
+  return swipeRow(content,action('editCustom:'+id,'Редактировать')+action('askRemove:'+id,'Удалить','remove'),true);
+}
 function favoriteRows(layer) {
-  const rows=join(favoriteOrder(favoriteState()).filter(id=>contains(favoriteName(id),layer.q)), id=>{
-    const pinned=favoriteState().pinned.includes(id);
+  const state=favoriteState();
+  const rows=join(favoriteOrder(state).filter(id=>contains(favoriteTitle(id),layer.q)), id=>{
+    const pinned=state.pinned.includes(id);
+    const name=escapeText(favoriteTitle(id)).replaceAll('"','&quot;');
     const pin=action('favoritePin:'+id,img(pinned?'pin':'pin-tilt','small'),'pin-tool',
-      `aria-label="${pinned?'Открепить':'Закрепить'} ${favoriteName(id)}" aria-pressed="${pinned}"`);
-    return `<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlighted(favoriteName(id),layer.q))}${layer.sorting?gripButton(id,favoriteName(id)):''}</div>`;
+      `aria-label="${pinned?'Открепить':'Закрепить'} ${name}" aria-pressed="${pinned}"`);
+    const status=byFavorites() && pinned ? (state.excluded.includes(id)?img('no-color','small'):swatch(state.cardColors[id])):'';
+    const item=`<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlight(favoriteTitle(id),layer.q))}${layer.sorting?gripButton(id,name):status}</div>`;
+    return byFavorites() && !layer.sorting ? swipeRow(item,action('favoriteMore:'+id,'Еще')):item;
   });
   return rows || empty;
 }
+
+function favoriteActions({id}) {
+  const state=favoriteState();
+  const pinned=state.pinned.includes(id);
+  const included=pinned && !state.excluded.includes(id);
+  const list=pinned?state.pinned:state.order.filter(key=>!state.pinned.includes(key));
+  const pos=list.indexOf(id);
+  const moveButton=(dir,title,disabled)=>action('moveFavorite:'+dir,img('move-'+dir,'small')+text(title),'row',disabled?'disabled':'');
+  return header('Еще')+row('findFavorite','Искать везде «'+escapeText(favoriteTitle(id))+'»')+rule+
+    moveButton('up','Переместить вверх',pos===0)+moveButton('down','Переместить вниз',pos===list.length-1)+rule+
+    (included?action('favoriteColor',swatch(state.cardColors[id])+text('Изменить цвет'),'row'):'')+
+    row('favoriteCard',included?'Убрать из «Важные»':'Добавить в «Важные»',included?'no-color':'add-circle')+rule+
+    row('renameFavorite','Изменить представление','custom-edit')+row('removeFavorite','Удалить из избранного','remove-favorite');
+}
+function renameDialog() {
+  return `<div class="shade center"><div role="dialog" aria-modal="true" aria-label="Изменить представление" class="dialog rename">
+    <h2>Изменить представление</h2><input type="text" maxlength="150" aria-label="Представление" autocomplete="off">
+    ${primary('saveName','Сохранить')}${primary('back','Отмена',true,'secondary')}</div></div>`;
+}
 function favoriteSheet(layer) {
-  const add=tool('plus','Добавить в избранное','favoriteSearch');
+  const add=byFavorites()?tool('plus','Добавить в избранное','favoriteSearch'):'';
   const sort=tool(layer.sorting?'sort-active':'sort','Настроить порядок','favoriteSort');
   return `<div class="shade"><div class="sheet star" role="dialog" aria-modal="true" aria-label="${titles.star}">
     ${header(titles.star,layer.direct?close():back(),add+sort)}${searchBar('Поиск по избранному')}
@@ -90,7 +117,7 @@ function favoriteSheet(layer) {
 }
 function sortable() {
   const layer=layers.find(item=>item.key==='star');
-  return layer ? {draft:favoriteOrder(favoriteState()).filter(id=>contains(favoriteName(id),layer.q))} : current();
+  return layer ? {draft:favoriteOrder(favoriteState()).filter(id=>contains(favoriteTitle(id),layer.q))} : current();
 }
 
 const app = document.querySelector('#app');
@@ -104,7 +131,7 @@ const top = () => layers.at(-1);
 const isSettings = key => ['order','labels','add','custom',...sectionPages].includes(key);
 const icons = { history: 'time', search: 'find' };
 const titlesByScreen = {
-  labels: 'Вид отображения подписей', order: 'Настройка порядка пунктов',
+  labels: 'Вид отображения подписей', order: 'Пункты нижнего меню',
   custom: 'Добавленные пункты',
   add: 'Добавить пункт в нижнее меню'
 };
@@ -155,18 +182,19 @@ function reports() {
       <div><small>Тип</small>Ежедневный отчет</div><div><small>День недели</small>Пятница</div>
       <div><small>Рабочих часов</small><span class="badge">08:00</span></div>`)).join('')}</div>`;
 }
-function sectionRows(id, q) {
-  return join(Object.entries(sections[id]), ([title, names], groupIndex) => {
-    const rows = join(names, (name,index) => !preferences.hidden.includes(commandId(id,groupIndex,index)) &&
-      (contains(name,q) || contains(title,q))
-      ? row('command:'+commandId(id,groupIndex,index),highlighted(name)) : '');
-    return rows && group(highlighted(title), rows);
+function sectionRows(id,q) {
+  return join(groups(id),({name,ids})=>{
+    const visible=ids.filter(key=>!preferences.hidden.includes(key));
+    const rows=join(visible,(key,i)=>contains(label(key),q)||contains(name,q)
+      ? action('command:'+key,text(highlight(label(key),q)),'row section-item'+(i===0?' priority':'')):'');
+    return rows && group(highlight(name,q),rows);
   });
 }
 function menuCards(section='menu') {
+  const scope=preferences.split?section:'menu';
   return byFavorites()
-    ? menuImportant(favoriteState(),section,preferences.hidden)
-    : important(pinState(),section);
+    ? menuImportant(favoriteState(),scope,preferences.hidden,preferences.layout)
+    : important(preferences,scope);
 }
 function sectionMenu(sheet=false, query=current().q) {
   if (query?.trim()) return sectionResults(query,preferences.hidden);
@@ -196,24 +224,10 @@ function discussions(q) {
 }
 const withPath=(title,path)=>text(title+'<small>'+path+'</small>');
 const resultGroup=(title,rows)=>rows?group(title,rows):'';
-function addResult(act,title,path,q,added=false) {
-  return action(act,withPath(highlight(title,q),path)+img(added?'check-on':'important-add','small'),
-    'row detail result',added?'disabled aria-label="Уже в избранном"':'');
-}
-
-function favoriteSearchRows(layer) {
-  const q=layer.q.trim();
-  if (!q) {
-    return '<p class="hint">Выберите пункт, чтобы добавить его в избранное.</p>'+
-      panelRows(layer,session,preferences.hidden);
-  }
-  const result=(id,path)=>addResult('addFavorite:'+id,favoriteName(id),path,q,hasFavorite(favoriteState(),id));
-  const items=matchingCommands(q,preferences.hidden);
-  const other=Object.keys(objects).filter(id=>contains(favoriteName(id),q));
-  return [
-    resultGroup('Пункты навигации',join(items,id=>result(id,breadcrumb(id)))),
-    resultGroup('Другие совпадения',join(other,id=>result(id,objects[id][1])))
-  ].filter(Boolean).join(rule) || empty;
+function addResult(id,q) {
+  const icon=preferences.searchIcons?img(commandIcon(id),'small'):'';
+  const path=commands[id].group===label(commands[id].section)?commands[id].group:breadcrumb(id);
+  return action('new:'+id,icon+withPath(highlight(label(id),q),path)+img('important-add','small'),'row detail result');
 }
 
 function orderRows(page) {
@@ -235,13 +249,14 @@ function orderRows(page) {
     const choice = action('toggle:'+id,check+`<span class="glyph">${glyph}</span>`+caption,detail?'choice detail':'choice',
       `role="checkbox" aria-checked="${checked}" aria-label="${label(id)}" ${locked?'disabled':''}`);
     const grip = checked ? gripButton(id,label(id)):'';
-    return `<div class="option" data-item="${id}">${choice}${grip}</div>`;
+    const item=`<div class="option" data-item="${id}">${choice}${grip}</div>`;
+    return commands[id]?customSwipe(item,id):item;
   };
   const results=[
     resultGroup('Добавленные мной',join(custom.filter(available),renderItem)),
     resultGroup('Доступные по умолчанию',join(standard.filter(available),renderItem)),
     resultGroup('Другие пункты навигации',join(matchingCommands(q,custom),
-      id=>addResult('new:'+id,label(id),breadcrumb(id),q)))
+      id=>addResult(id,q)))
   ].filter(Boolean).join(rule);
   const hint=selected.includes('more')?'Выберите от 1 до 5 пунктов':'Выберите от 1 до 4 пунктов';
   return `<h2>${hint}</h2><div class="chosen">${join(selected,renderItem)}</div>
@@ -258,19 +273,31 @@ function labelOptions(page) {
 }
 function customItems() {
   if (!settings.custom.length) return '<p class="empty">Добавленных пунктов пока нет</p>';
-  return join(settings.custom,({id})=>action('editCustom:'+id,
-    symbol(genericIcon(id),'row')+withPath(label(id),breadcrumb(id))+img('edit-pin'),'row detail'));
+  return join(settings.custom,({id})=>customSwipe(action('editCustom:'+id,
+    symbol(genericIcon(id),'row')+withPath(label(id),breadcrumb(id))+img('edit-pin'),'row detail'),id));
+}
+function switchRow(act,title,enabled,icon) {
+  const control=enabled?img('switch-on'):'<span class="switch-off"></span>';
+  return action(act,(icon?img(icon,'small'):'')+text(title)+control,'row',
+    `role="switch" aria-checked="${enabled}" aria-label="${title}"`);
 }
 function orderOptions() {
-  const enabled=current().draft.includes('more');
-  const control=enabled?img('switch-on'):'<span class="switch-off"></span>';
-  return header('Еще') + row('custom','Редактировать добавленные пункты','custom-edit') +
-    action('toggleMore',img('more-switch')+text('Пункт ЕЩЕ')+control,'row',
-      `role="switch" aria-checked="${enabled}" aria-label="Пункт ещё"`);
+  return header('Еще')+row('custom','Редактировать добавленные пункты','custom-edit')+
+    switchRow('toggleMore','Пункт ЕЩЕ',current().draft.includes('more'),'more-switch')+
+    switchRow('toggleIcons','Иконки при поиске',preferences.searchIcons,'more-switch');
+}
+function lowerSettings() {
+  return row('settings:order',titlesByScreen.order,'panel')+row('settings:labels',titlesByScreen.labels,'pencil');
+}
+function importantOptions() {
+  return header('Настройки группы «Важные»',back())+
+    switchRow('toggleSplit','Разделять в разделах',preferences.split)+
+    join([['four','4шт + Карусель'],['six','6шт + Карусель'],['limit','6шт Максимум']],
+      ([key,name])=>switchRow('layout:'+key,name,preferences.layout===key));
 }
 function confirmRemoval() {
   return `<div class="shade center"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="Удаление пункта">
-    <h2>Удаление пункта</h2><p>Удалить «${label(current().original)}» из добавленных пунктов и нижнего меню?</p>
+    <h2>Удаление пункта</h2><p>Удалить «${label(top().id || current().original)}» из добавленных пунктов и нижнего меню?</p>
     ${primary('removeCustom','Удалить')}${primary('back','Отмена',true,'secondary')}</div></div>`;
 }
 function addForm(page) {
@@ -281,7 +308,7 @@ function addForm(page) {
     card(`<div class="sample">${symbol(genericIcon(id,icon),'tab')}<span>${label(id)||'Название пункта'}</span></div>`);
 }
 function footer(page) {
-  if (sectionPages.includes(page.key)) return sectionFooter(page,pinState());
+  if (sectionPages.includes(page.key)) return sectionFooter(page,preferences);
   if (page.key==='order') {
     return primary('apply','Применить',allowed(page.draft) && !matches(page.draft,settings.tabs)) +
       primary('reset','Сбросить до настроек по-умолчанию', !matches(settings.tabs,tabOrder(defaults)) || settings.custom.length>0, 'secondary');
@@ -302,17 +329,23 @@ function sheetContent(layer) {
   switch (layer.key) {
     case 'windows': return heading(titles.windows,layer.direct)+windowRows();
     case 'orderOptions': return orderOptions();
+    case 'quick': return header('Настройки нижнего меню')+lowerSettings();
+    case 'importantOptions': return importantOptions();
+    case 'favoriteMore': return favoriteActions(layer);
+    case 'favoriteColor': return header('Цвет фона карточки',back())+
+      join(Object.keys(colors),color=>action('setColor:'+color,swatch(color)+text(color)+
+        (favoriteState().cardColors[layer.id]===color?img('color-selected'):'') ,'row'));
     case 'service': return heading(titles.service) +
       row('list:Настройки внешнего вида','Настройки внешнего вида','picture') +
       row('list:Выбор начальной страницы','Выбор начальной страницы','home') +
       row('list:Расширенные настройки','Расширенные настройки','tools') +
-      row('settings:order',titlesByScreen.order,'panel') +
-      row('settings:labels',titlesByScreen.labels,'pencil') +
+      lowerSettings()+
       (!byFavorites()?row('menuPins',menuPinsTitle,'pin'):'') +
       row('modes','Вариант закрепления','pin',true) + rule +
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
-      row('list:Войти на другом устройстве','Войти на другом устройстве','exit');
+      row('list:Войти на другом устройстве','Войти на другом устройстве','exit')+rule+
+      row('importantOptions','Настройки группы «Важные»',null,true);
     case 'people': return discussionPanel(layer.direct);
     case 'profile': return accountPanel(session);
     case 'pick': return heading('Выберите раздел меню',true) +
@@ -325,7 +358,7 @@ function sheetContent(layer) {
     }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
-    default: return sectionSheet(layer,current(),pinState());
+    default: return sectionSheet(layer,current(),preferences);
   }
 }
 function iconButtons(layer) {
@@ -346,9 +379,10 @@ function iconSheet(layer) {
   </div></div>`;
 }
 function overlay(layer) {
-  if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden,layer.adding?favoriteSearchRows(layer):undefined);
+  if (panels.includes(layer.key)) return tallPanel(layer,session,preferences.hidden,panelRows(layer,session,preferences.hidden,favoriteState()));
   if (layer.key==='clearAlerts') return confirmClear();
   if (layer.key==='star') return favoriteSheet(layer);
+  if (layer.key==='renameFavorite') return renameDialog();
   if (layer.key==='deleteCustom') return confirmRemoval();
   if (layer.key==='pinDelete') return deleteDialog();
   if (layer.key==='menu') {
@@ -368,7 +402,7 @@ function overlay(layer) {
 
 function body(page) {
   const {key,q=''}=page;
-  if (sectionPages.includes(key)) return sectionBody(page,pinState());
+  if (sectionPages.includes(key)) return sectionBody(page,preferences);
   if (sections[key]) {
     const rows=sectionRows(key,q);
     if (q.trim()) return rows || empty;
@@ -393,7 +427,7 @@ function toolbar(page) {
   const gear=tool('gear','Настройки','open:service');
   const dots=tool('dots','Дополнительные действия','open:service');
   const find=tool('magnifier','Поиск','startSearch');
-  if (sectionPages.includes(key)) return sectionHeader(page,pinState());
+  if (sectionPages.includes(key)) return sectionHeader(page,preferences);
   if (page.search) return searchBar('Поиск',true);
   if (key==='home') return header(titles.home,'',placeholderTool('gear','Настройки')+placeholderTool('dots','Еще'));
   if (key==='list' || key==='add' || key==='custom') {
@@ -409,7 +443,7 @@ function toolbar(page) {
 }
 function flash(title, detail='') {
   clearTimeout(timer);
-  notice.innerHTML=`<strong>${title}</strong>${detail?text(detail):''}`;
+  notice.innerHTML=`<div><strong>${escapeText(title)}</strong>${detail?text(escapeText(detail)):''}</div>`;
   timer=setTimeout(()=>notice.replaceChildren(),3000);
 }
 function save() {
@@ -426,6 +460,8 @@ function render(focus=false) {
   const editing=isSettings(key);
   if (!top()) rememberWindow(page);
   const layer=top();
+  const overFavorites=['favoriteMore','favoriteColor','renameFavorite'].includes(layer?.key);
+  const backdrop=overFavorites && app.querySelector('.star')?.closest('.shade');
   const sameSheet=layer && app.querySelector('.sheet')?.classList.contains(layer.key);
   const fab=['home','list','chat'].includes(key) ? action('demo',img('fab'),'fab','aria-label="Создать"'):'';
   const bottom=key==='custom' ? '' : editing ? `<footer>${footer(page)}</footer>` : tabs(page.active);
@@ -450,6 +486,15 @@ function render(focus=false) {
     if (search) search.value=layer.q || '';
     if (focus && search) search.focus({preventScroll:true});
     else app.querySelector('.shade button')?.focus({preventScroll:true});
+    if (backdrop) {
+      backdrop.inert=true;
+      backdrop.classList.add('backdrop');
+      backdrop.setAttribute('aria-hidden','true');
+      backdrop.querySelectorAll('[data-act]').forEach(button=>button.removeAttribute('data-act'));
+      backdrop.querySelector('input')?.remove();
+      app.append(backdrop);
+      backdrop.querySelector('.sheet-body').scrollTop=layers.find(item=>item.key==='star').scroll || 0;
+    }
   }
 }
 function push(page) {
@@ -468,7 +513,7 @@ function show(key, data={}) {
   rememberScroll();
   if (top()) top().scroll=app.querySelector('.sheet-body')?.scrollTop || 0;
   layers.push({key,...data});
-  render(key==='search');
+  render(key==='search' || key==='renameFavorite');
 }
 function goBack() {
   if (!pinMode) return;
@@ -540,13 +585,22 @@ function updateOrder(draft) {
   page.draft=draft;
   render();
 }
+function dismissSheet() {
+  const layer=top();
+  if (layer.fromImportant || layer.adding ||
+      ['confirm','clearAlerts','deleteCustom','favoriteMore','favoriteColor','renameFavorite','importantOptions','quick'].includes(layer.key)) {
+    return goBack();
+  }
+  layers=[];
+  render();
+}
 function dispatch(act) {
   const [type,arg]=act.split(':');
   const page=current();
   notice.replaceChildren();
   switch(type) {
     case 'mode':
-      if (!['general','favorites','combo'].includes(arg)) return;
+      if (!['general','favorites'].includes(arg)) return;
       pinMode=arg;
       return home();
     case 'modes': return showModes();
@@ -577,12 +631,22 @@ function dispatch(act) {
     case 'command': return push({key:'list',title:label(arg),active:top()?.key==='menu'?'menu':page.active});
     case 'resume': return selectWindow(Number(arg),false);
     case 'closeWindow': return selectWindow(Number(arg),true);
+    case 'object':
+      if (objects[arg]?.[3]) return dispatch(objects[arg][3]);
+      if (standard.includes(arg)) {
+        rememberQuery(session,top().q);
+        layers=[];
+        return openItem(arg);
+      }
+      return push({key:'list',title:objects[arg][0],active:page.active});
     case 'favorite': {
+      if (objects[arg]?.[3]) return dispatch(objects[arg][3]);
+      if (standard.includes(arg)) { layers=[]; return openItem(arg); }
       const origin=top()?.key==='star'?'star':'menu';
       return push({key:'list',title:favoriteName(arg),returnTo:layers,active:settings.tabs.includes(origin)?origin:page.active});
     }
     case 'manageFavorites': return show('star',{direct:false,q:'',fromImportant:true});
-    case 'favoriteSearch': return show('search',{q:'',adding:true});
+    case 'favoriteSearch': if (byFavorites()) return show('search',{q:'',adding:true}); return;
     case 'addFavorite': {
       if (!top()?.adding) return;
       if (!addFavorite(favoriteState(),arg)) return flash('Этот пункт уже в избранном');
@@ -593,14 +657,48 @@ function dispatch(act) {
       return render();
     }
     case 'favoritePin':
-      if (combined()) {
-        if (!toggleComboPin(preferences.combo,arg)) {
-          return flash('Пункт уже закреплен вручную','Изменить его можно в настройке важных пунктов меню');
-        }
-      } else toggleFavorite(favoriteState(),arg,byFavorites());
-      if (page.key==='pins' && !top()) rememberScroll();
+      if (byFavorites()) {
+        if (!changeFavoritePin(favoriteState(),arg,preferences.layout)) return limitMessage();
+      } else toggleFavorite(favoriteState(),arg);
+      top().scroll=0;
       persist();
       return render();
+    case 'favoriteMore': return show(type,{id:arg});
+    case 'findFavorite': {
+      const q=favoriteTitle(layers.pop().id);
+      return show('search',{q});
+    }
+    case 'moveFavorite': {
+      const {id}=layers.pop();
+      const list=favoriteOrder(favoriteState());
+      const from=list.indexOf(id);
+      reorderFavorites(favoriteState(),move(list,from,from+(arg==='up'?-1:1)));
+      persist();
+      return render();
+    }
+    case 'favoriteCard':
+      if (!changeFavoritePin(favoriteState(),top().id,preferences.layout,true)) return limitMessage();
+      persist();
+      return goBack();
+    case 'removeFavorite':
+      removeFavorite(favoriteState(),top().id);
+      persist();
+      return goBack();
+    case 'renameFavorite': return show(type,{id:top().id,q:favoriteTitle(top().id)});
+    case 'saveName': {
+      const name=top().q.trim();
+      if (!name) return flash('Введите название');
+      favoriteState().names[top().id]=name;
+      layers.pop();
+      persist();
+      return goBack();
+    }
+    case 'favoriteColor': return show(type,{id:top().id});
+    case 'setColor':
+      favoriteState().cardColors[top().id]=arg;
+      layers.pop();
+      persist();
+      return goBack();
     case 'favoriteSort':
       top().sorting=!top().sorting;
       return render();
@@ -629,29 +727,22 @@ function dispatch(act) {
       flash('Изменение применено','Настройки видимости пунктов сохранены');
       return persist();
     case 'pinEdit': {
-      const pin=pinState().pins[page.section].find(pin=>pin.id===arg);
+      if (!arg && atLimit(preferences.layout,preferences.pins.menu.length)) return limitMessage();
+      const pin=preferences.pins[page.section].find(pin=>pin.id===arg);
       return push({key:type,section:page.section,original:arg,...pin});
     }
     case 'pinOrder':
-      return push({key:type,section:page.section,draft:visiblePins(pinState(),page.section).map(pin=>pin.id)});
-    case 'favoriteColor':
-      if (combined() && preferences.combo.pinned.includes(arg)) return show('pinColors',{favorite:arg});
-      return;
+      return push({key:type,section:page.section,draft:visiblePins(preferences,page.section).map(pin=>pin.id)});
     case 'pinSections': case 'pinColors': case 'pinDelete': return show(type);
     case 'pinGroups': return show(type,{section:arg || page.section});
     case 'pinItems': return show(type,{section:top().section,index:Number(arg)});
     case 'pinChoose': case 'pinColor':
-      if (type==='pinColor' && top()?.favorite) {
-        preferences.combo.cardColors[top().favorite]=arg;
-        persist();
-        return goBack();
-      }
       if (type==='pinChoose') page.id=arg;
       else page.color=arg;
       layers=[];
       return render();
     case 'pinSave': case 'pinRemove': {
-      const pins=pinState().pins[page.section];
+      const pins=preferences.pins[page.section];
       const index=pins.findIndex(pin=>pin.id===page.original);
       if (type==='pinRemove') {
         layers=[];
@@ -665,14 +756,26 @@ function dispatch(act) {
       return goBack();
     }
     case 'pinReorder': {
-      const pins=pinState().pins[page.section];
+      const pins=preferences.pins[page.section];
       const sorted=page.draft.map(id=>pins.find(pin=>pin.id===id));
-      pinState().pins[page.section]=pins.map(pin=>preferences.hidden.includes(pin.id)?pin:sorted.shift());
+      preferences.pins[page.section]=pins.map(pin=>preferences.hidden.includes(pin.id)?pin:sorted.shift());
       persist();
       return goBack();
     }
     case 'demo': return flash('В прототипе доступна только навигация');
-    case 'orderOptions': case 'deleteCustom': return show(type);
+    case 'importantOptions': case 'orderOptions': case 'deleteCustom': return show(type);
+    case 'toggleIcons': case 'toggleSplit': case 'layout': {
+      if (type==='toggleIcons') preferences.searchIcons=!preferences.searchIcons;
+      if (type==='toggleSplit') preferences.split=!preferences.split;
+      if (type==='layout') {
+        preferences.layout=arg;
+        if (arg==='limit' && (byFavorites()?importantIds(favoriteState()):preferences.pins.menu).length>6)
+          flash('Показаны первые 6 карточек','Остальные доступны в режимах с каруселью');
+      }
+      persist();
+      return render();
+    }
+    case 'askRemove': return show('deleteCustom',{id:arg});
     case 'toggleMore':
       page.draft=toggleMore(page.draft);
       return render();
@@ -684,10 +787,11 @@ function dispatch(act) {
     case 'saveCustom': case 'removeCustom': {
       const order=stack.find(item=>item.key==='order');
       const entry=type==='saveCustom'?{id:page.id,icon:page.icon}:null;
-      order.draft=editCustom(settings,order.draft,page.original,entry);
+      const direct=top()?.id;
+      order.draft=editCustom(settings,order.draft,direct || page.original,entry);
       layers=[];
       save();
-      return goBack();
+      return direct?render():goBack();
     }
     case 'settings': return push({key:arg,returnTo:layers,draft:arg==='labels'?settings.labels:[...settings.tabs]});
     case 'labels':
@@ -771,7 +875,8 @@ function dispatch(act) {
       save();
       stack.pop();
       Object.assign(current(),{scroll:0,q:'',search:false});
-      return render();
+      render();
+      return flash('«'+label(page.id)+'» добавлен в список пунктов','Новый пункт добавлен в группу «Добавленные мной»');
   }
 }
 
@@ -792,6 +897,11 @@ app.addEventListener('focusin',event=>{
 });
 app.addEventListener('input',event=>{
   if (!event.target.matches('input')) return;
+  if (top()?.key==='renameFavorite') {
+    top().q=event.target.value;
+    app.querySelector('[data-act="saveName"]').disabled=!top().q.trim();
+    return;
+  }
   const page=current();
   if (event.target.closest('.sheet')) {
     const layer=top();
@@ -799,8 +909,7 @@ app.addEventListener('input',event=>{
     const sheet=app.querySelector('.sheet-body');
     if (layer.key==='menu') sheet.innerHTML=sectionMenu(true,layer.q) || empty;
     else if (layer.key==='icons') sheet.innerHTML=iconButtons(layer);
-    else if (layer.adding) sheet.innerHTML=favoriteSearchRows(layer);
-    else sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden);
+    else sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden,favoriteState());
     sheet.scrollTop=layer.scroll=0;
     return;
   }
@@ -812,12 +921,17 @@ app.addEventListener('input',event=>{
 app.addEventListener('submit',event=>event.preventDefault());
 app.addEventListener('keydown',event=>{
   if (event.key==='Enter' && event.target.matches('input')) {
+    if (top()?.key==='renameFavorite') return dispatch('saveName');
     if (top()?.key==='search') rememberQuery(session,top().q);
     event.target.blur();
   }
   if (event.key==='Escape') {
     event.preventDefault();
     dispatch('back');
+  }
+  if ((event.key==='ContextMenu' || event.key==='F10' && event.shiftKey) && event.target.closest('nav:not(.preview)')) {
+    event.preventDefault();
+    return show('quick');
   }
   const grip=event.target.closest('.grip');
   if (grip && ['ArrowUp','ArrowDown'].includes(event.key)) {
@@ -829,14 +943,71 @@ app.addEventListener('keydown',event=>{
     app.querySelector('[data-item="'+id+'"] .grip').focus();
   }
 });
+// Горизонтальный жест не перехватывает вертикальную прокрутку и перетаскивание за ручку.
+let swipe, hold;
+function cancelHold() {
+  clearTimeout(hold?.timer);
+  hold=null;
+}
+function reveal(element,open) {
+  element.classList.toggle('revealed',open);
+  element.style.removeProperty('--shift');
+}
+app.addEventListener('contextmenu',event=>{
+  if (event.target.closest('nav:not(.preview),.swipe')) event.preventDefault();
+});
+app.addEventListener('pointerdown',event=>{
+  cancelHold();
+  if (!event.isPrimary || event.button!==0) return;
+  const row=event.target.closest('.swipe');
+  const open=app.querySelector('.swipe.revealed');
+  if (open && (open!==row || event.target.closest(".grip"))) reveal(open,false);
+  const nav=event.target.closest('nav:not(.preview)');
+  const start={id:event.pointerId,x:event.clientX,y:event.clientY};
+  if (nav) {
+    hold={...start,timer:setTimeout(()=>{
+      cancelHold();
+      if (!nav.isConnected) return;
+      ignoreClick=true;
+      show('quick');
+    },520)};
+  } else if (row && !event.target.closest('.swipe-actions,.grip')) {
+    swipe={...start,row,wasOpen:row===open,width:row.querySelector('.swipe-actions').offsetWidth};
+  }
+});
+app.addEventListener('pointermove',event=>{
+  if (hold && Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10) cancelHold();
+  if (event.pointerId!==swipe?.id) return;
+  const dx=event.clientX-swipe.x,dy=event.clientY-swipe.y;
+  if (!swipe.moving) {
+    if (Math.abs(dy)>Math.abs(dx) && Math.abs(dy)>6) {swipe=null;return;}
+    if (Math.abs(dx)<8) return;
+    swipe.row.setPointerCapture(event.pointerId);
+    swipe.row.classList.add('swiping');
+    swipe.moving=true;
+    drag=null;
+    sheetTouch=null;
+  }
+  swipe.row.style.setProperty('--shift',Math.min(0,Math.max(-swipe.width,dx-(swipe.wasOpen?swipe.width:0)))+'px');
+});
+function finishGesture(event) {
+  cancelHold();
+  if (event.pointerId!==swipe?.id) return;
+  const {row,wasOpen,x,moving}=swipe;
+  swipe=null;
+  if (!moving && !wasOpen) return;
+  row.classList.remove('swiping');
+  const dx=event.clientX-x;
+  reveal(row,event.type==='pointercancel'?wasOpen:moving && (wasOpen?dx<28:dx< -28));
+  ignoreClick=true;
+}
+app.addEventListener('pointerup',finishGesture);
+app.addEventListener('pointercancel',finishGesture);
+window.addEventListener('blur',cancelHold);
 let ignoreClick=false;
 app.addEventListener('click',event=>{
   if (ignoreClick && event.detail) return;
-  if (event.target.matches('.shade')) {
-    if (['confirm','clearAlerts'].includes(top().key) || top().fromImportant || top().adding) return goBack();
-    layers=[];
-    return render();
-  }
+  if (event.target.matches('.shade')) return dismissSheet();
   if (event.target.matches('.sheet.menu .search-field')) event.target.querySelector('input').focus();
   const btn=event.target.closest('button[data-act]');
   if (btn && !btn.disabled) dispatch(btn.dataset.act);
@@ -866,8 +1037,8 @@ app.addEventListener('pointerdown',event=>{
     drag={picker,y:event.clientY,height:picker.offsetHeight,id:event.pointerId};
     event.target.setPointerCapture(event.pointerId);
   } else if (grip) {
-    const row=grip.parentElement;
-    const from=sortable().draft.indexOf(row.dataset.item);
+    const row=grip.closest(".swipe") || grip.parentElement;
+    const from=sortable().draft.indexOf(grip.parentElement.dataset.item);
     drag={row,from,to:from,y:event.clientY,height:row.offsetHeight,id:event.pointerId};
     grip.setPointerCapture(event.pointerId);
   } else if (sheet && !sheet.closest(".icons") && sheet.scrollTop===0) {
@@ -911,11 +1082,7 @@ function endDrag(event) {
     return setExpanded(Math.abs(distance)>30?distance<0:!!top().expanded);
   }
   if (event.type==='pointercancel') return render();
-  if (dismiss) {
-    if (top()?.fromImportant || top()?.adding) return goBack();
-    layers=[];
-    return render();
-  }
+  if (dismiss) return dismissSheet();
   updateOrder(move(sortable().draft,from,to));
 }
 app.addEventListener('pointerup',endDrag);
@@ -943,8 +1110,7 @@ app.addEventListener('touchend',event=>{
     return;
   }
   if (clientY-sheetTouch.y>75 && Math.abs(clientX-sheetTouch.x)<55 && sheetTouch.sheet.scrollTop<=0) {
-    if (top()?.fromImportant || top()?.adding) goBack();
-    else { layers=[]; render(); }
+    dismissSheet();
   }
   sheetTouch=null;
 },{passive:true});

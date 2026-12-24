@@ -30,13 +30,18 @@ export const gripButton = (id,name) => action('handle:'+id,img('handle'),'grip',
 
 export const escapeText = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 export function highlight(name,query,prefixOnly=false) {
-  const q = query?.trim();
-  if (!q) return name;
-  const start = normalize(name).indexOf(normalize(q));
-  if (prefixOnly && start!==0) return name;
-  if (start < 0) return name;
-  return name.slice(0,start) + '<mark>' + name.slice(start,start+q.length) + '</mark>' + name.slice(start+q.length);
+  const q=normalize(query?.trim() || '');
+  if (!q) return escapeText(name);
+  const normalized=normalize(name);
+  let result='', from=0;
+  for (let start=normalized.indexOf(q);start>=0;start=normalized.indexOf(q,from)) {
+    if (prefixOnly && start!==0) break;
+    result+=escapeText(name.slice(from,start))+'<mark>'+escapeText(name.slice(start,start+q.length))+'</mark>';
+    from=start+q.length;
+  }
+  return result+escapeText(name.slice(from));
 }
+
 export function searchBar(hint, cancel=false, large=false, icon=large?'chat-search':'search') {
   return `<div class="searchbar ${large?'large':''}"><div class="search-field">
     ${img(icon)}<input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">

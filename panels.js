@@ -1,5 +1,6 @@
 import { titles } from './catalog.js';
-import { contains, label, normalize, searchMenu } from './navigation.js';
+import { objects, hasFavorite, favoriteName, favoriteCommand } from './preferences.js';
+import { commands, breadcrumb, contains, label, normalize, searchMenu } from './navigation.js';
 import { action, back, close, empty, group, header, img, join, placeholderTool, primary,
   row, rule, text, tool, searchBar, highlight, escapeText } from './ui.js';
 
@@ -35,15 +36,45 @@ export function sectionResults(q,hidden) {
   });
 }
 
-function searchRows(layer,session,hidden) {
+export function commandIcon(id) {
+  const {group,name,section}=commands[id];
+  if (group==='Создать') return 'add-circle';
+  if (group==='Сервис') return 'tools';
+  if (group==='Отчеты' || /отч[её]т/i.test(name)) return 'pie-chart';
+  if (group==='Информация') return 'info';
+  if (group==='Прочее') return 'search-other';
+  return section;
+}
+
+function searchRows(layer,session,hidden,favorites) {
   const q=layer.q.trim();
-  if (!q) return '<h2>История</h2>'+join(session.recent,(value,index)=>
-    row('recent:'+index,escapeText(value),'find'));
-  const results=sectionResults(q,hidden);
-  const extra=[person,'Карточка пользователя','Карточка документа','Видеозвонок','Обсуждения'];
-  const objects=join(extra.filter(name=>contains(name,q)),name=>
-    row('list:'+name,highlight(name,q)));
-  return results+(objects?group('Объекты',objects):'') || empty;
+  const recent=join(session.recent,(value,index)=>!q || contains(value,q)?
+    row('recent:'+index,highlight(value,q),'time'):'');
+  if (!q) return '<h2>История</h2>'+recent;
+  const adding=layer.adding;
+  const matches=(name,path)=>contains(name,q)||contains(path,q);
+  const result=(id,name,path,icon,act)=>{
+    const exists=adding && favorites && hasFavorite(favorites,id);
+    const title=highlight(name,q)+'<small>'+highlight(path,q)+'</small>';
+    const plus=adding && !exists?img('important-add','small'):'';
+    return action(adding?'addFavorite:'+id:act,img(icon,'small')+text(title)+plus,
+      'row detail result',exists?'disabled aria-label="Уже в избранном"':'');
+  };
+  const items=Object.keys(commands).filter(id=>!hidden.includes(id) && matches(label(id),breadcrumb(id)));
+  const nav=join(items,id=>result(id,label(id),breadcrumb(id),commandIcon(id),'command:'+id));
+  const other=join(Object.entries(objects),([id,[name,path,icon]])=>{
+    if (!matches(name,path)) return '';
+    const glyph=({search:'find',history:'time',more:'order-more',profile:'user'})[icon] || icon ||
+      (path==='Контакты'?'user':id==='contract'?'info':id==='project'?'team':id==='videoCall'?'call':path==='Документы'?'docs':'chat');
+    return result(id,name,path,glyph,'object:'+id);
+  });
+  const aliases=join(Object.entries(favorites?.names || {}),([id,name])=>{
+    const target=favoriteCommand(id);
+    return !hidden.includes(target) && contains(name,q) && !contains(favoriteName(id),q)
+      ? result(id,name,'Избранное','star','favorite:'+id):'';
+  });
+  return [nav && group('Пункты навигации',nav),
+    (recent || other || aliases) && group('Другие совпадения',recent+other+aliases)].filter(Boolean).join(rule) || empty;
 }
 
 function historyRows(layer,session) {
@@ -55,8 +86,8 @@ function historyRows(layer,session) {
   return day('Сегодня',session.today,'today')+day('Вчера',session.yesterday,'yesterday') || empty;
 }
 
-export function panelRows(layer,session,hidden) {
-  if (layer.key==='search') return searchRows(layer,session,hidden);
+export function panelRows(layer,session,hidden,favorites) {
+  if (layer.key==='search') return searchRows(layer,session,hidden,favorites);
   if (layer.key==='history') return historyRows(layer,session);
   if (!session.notification) return '<p class="empty">Нет оповещений</p>';
   return action('list:'+person,img('asya','avatar')+

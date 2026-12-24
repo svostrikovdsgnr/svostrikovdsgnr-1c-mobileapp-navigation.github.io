@@ -1,4 +1,4 @@
-import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, toggleComboPin, favoritePath, favoriteOrder } from '../preferences.js';
+import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, changeFavoritePin, removeFavorite, colors, importantIds, atLimit, favoriteName, favoritePath, favoriteOrder } from '../preferences.js';
 import { createSession, panelRows, rememberQuery, rememberVisit, tallPanel } from '../panels.js';
 import { important, menuImportant, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
@@ -367,67 +367,88 @@ test('Добавление команды в избранное и закреп�
   assert.match(menuImportant(fav),/pin-hint/);
 });
 
-test('Комбо сохраняет путь команды, при откреплении оставляет избранное и ручную карточку', () => {
-  const {combo}=loadPreferences();
-  const state={combined:combo,pins:combo.pins,hidden:[]};
-  const letter=Object.keys(commands).find(id=>commands[id].name==='Письмо' && commands[id].section==='mail');
-  combo.pins.menu.push({id:letter,color:'Красный'});
-  assert.ok(toggleComboPin(combo,'daily'));
-  combo.cardColors.daily='Синий';
+test('Снятие карточки сохраняет булавку и цвет, возврат не меняет порядок избранного', () => {
+  const state=loadPreferences().menuFavorites;
+  for (const id of ['reports','daily']) assert.ok(changeFavoritePin(state,id,'four'));
+  const color=state.cardColors.daily;
+  assert.ok(colors[color]);
+  assert.equal(favoriteOrder(state)[0],'daily');
   assert.equal(favoritePath('daily'),'Создать / Учет времени');
-  assert.equal(favoritePath('profileCard'),'Контакты');
-  assert.match(important(state,'menu'),/Создать \/ Учет времени.*Создать \/ Почта/);
-  assert.ok(toggleComboPin(combo,'daily'));
-  assert.ok(hasFavorite(combo,'item-time-1-0'));
-  assert.deepEqual(combo.cardColors,{});
-  assert.doesNotMatch(important(state,'menu'),/Ежедневный отчет/);
-  assert.match(important(state,'menu'),/Письмо/);
-  assert.equal(hasFavorite(combo,letter),false);
+  changeFavoritePin(state,'daily','four',true);
+  assert.deepEqual(importantIds(state),['reports']);
+  assert.equal(favoriteOrder(state)[0],'daily');
+  assert.doesNotMatch(menuImportant(state),/favorite:daily/);
+  changeFavoritePin(state,'daily','four',true);
+  assert.equal(state.cardColors.daily,color);
+  assert.deepEqual(importantIds(state),['daily','reports']);
+  changeFavoritePin(state,'daily','four');
+  assert.ok(state.order.includes('daily'));
+  assert.ok(!state.pinned.includes('daily'));
 });
 
-test('Комбо исключает дубли между ручными карточками и избранным в обе стороны', () => {
-  const {combo}=loadPreferences();
-  const state={combined:combo,pins:combo.pins,hidden:[]};
-  const list=()=>sectionSheet({key:'pinItems',section:'time',index:1},{key:'pinEdit',section:'menu'},state);
-  assert.match(list(),/pinChoose:item-time-1-0/);
-  toggleComboPin(combo,'daily');
-  assert.doesNotMatch(list(),/pinChoose:item-time-1-0/);
-  toggleComboPin(combo,'daily');
-  combo.pins.menu.push({id:'item-time-1-0',color:'Синий'});
-  assert.equal(toggleComboPin(combo,'daily'),false);
-  assert.deepEqual(combo.pinned,[]);
+test('Лимит действует и для булавки, и для возврата карточки в важные', () => {
+  const state=loadPreferences().menuFavorites;
+  for (const id of state.order.slice(0,6)) assert.ok(changeFavoritePin(state,id,'limit'));
+  assert.equal(changeFavoritePin(state,'daily','limit'),false);
+  assert.equal(atLimit('limit',6),true);
+  assert.equal(atLimit('six',6),false);
+  changeFavoritePin(state,'reports','limit',true);
+  assert.ok(changeFavoritePin(state,'daily','limit'));
+  assert.equal(changeFavoritePin(state,'reports','limit',true),false);
+  assert.equal(importantIds(state).length,6);
+  assert.equal(state.pinned.length,7);
 });
 
-test('Комбо учитывает обе группы в карусели, фильтрах разделов и скрытии', () => {
-  const {combo}=loadPreferences();
-  const state={combined:combo,pins:combo.pins,hidden:[]};
-  for (const id of ['daily','reports','email','files']) toggleComboPin(combo,id);
-  combo.pins.menu.push({id:'item-main-0-9',color:'Синий'});
-  assert.match(important(state,'menu'),/carousel/);
-  assert.doesNotMatch(important(state,'time'),/item-main-0-9|favorite:email/);
-  assert.match(important(state,'time'),/favorite:daily/);
-  state.hidden.push('item-time-1-0');
-  assert.doesNotMatch(important(state,'menu'),/carousel|favorite:daily/);
+test('Оба способа используют порог 4 или 6 и сохраняют лишние карточки при смене режима', () => {
+  const state=loadPreferences();
+  const fav=state.menuFavorites;
+  for (let i=0;i<7;i++) {
+    state.pins.menu.push({id:'item-main-0-'+i,color:'Синий'});
+    changeFavoritePin(fav,fav.order[i],'six');
+    for (const [layout,max] of [['four',4],['six',6],['limit',6]]) {
+      state.layout=layout;
+      for (const html of [important(state,'menu'),menuImportant(fav,'menu',[],layout)]) {
+        assert.equal(html.includes('carousel'),layout!=='limit' && i>=max);
+        assert.equal(html.match(/important-card/g).length,layout==='limit'?Math.min(6,i+1):i+1);
+      }
+    }
+  }
 });
 
-test('После перезапуска комбо восстанавливает свои цвета и не меняет другие варианты', () => {
+test('Удаление исходного избранного и пользовательское название сохраняются после загрузки', () => {
   const prev=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   let saved;
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
     getItem:()=>saved,setItem:(_,value)=>{saved=value;}
   }});
   try {
-    const prefs=loadPreferences();
-    toggleComboPin(prefs.combo,'daily');
-    prefs.combo.cardColors.daily='Синий';
-    prefs.combo.pins.menu.push({id:'item-main-0-9',color:'Красный'});
-    assert.ok(savePreferences(prefs));
+    const state=loadPreferences(), fav=state.menuFavorites;
+    changeFavoritePin(fav,'reports','four');
+    changeFavoritePin(fav,'daily','four');
+    fav.names.daily='<b>Отчет</b>';
+    removeFavorite(fav,'reports');
+    Object.assign(state,{layout:'six',split:false,searchIcons:false});
+    assert.ok(savePreferences(state));
     const restored=loadPreferences();
-    assert.deepEqual(restored.combo,prefs.combo);
-    assert.deepEqual(restored.pins.menu,[]);
-    assert.deepEqual(restored.menuFavorites.pinned,[]);
+    assert.deepEqual(restored,state);
+    assert.equal(favoriteName('daily',restored.menuFavorites),'<b>Отчет</b>');
+    assert.doesNotMatch(menuImportant(restored.menuFavorites),/<b>|reports/);
+    assert.ok(!restored.menuFavorites.order.includes('reports'));
   } finally {
     if (prev) Object.defineProperty(globalThis,'localStorage',prev);
     else delete globalThis.localStorage;
   }
+});
+
+test('Глобальный поиск и выбор избранного используют те же совпадения без флажков', () => {
+  const fav=loadPreferences().menuFavorites;
+  const results=adding=>panelRows({key:'search',q:'отчЁт',adding},createSession(),[],fav);
+  const plain=results(false),add=results(true);
+  assert.equal(plain.match(/<mark>/g).length,add.match(/<mark>/g).length);
+  assert.match(plain,/command:item-time-0-0/);
+  assert.match(add,/addFavorite:item-time-0-0/);
+  assert.match(add,/Уже в избранном/);
+  assert.doesNotMatch(add,/check-on|role="checkbox"/);
+  assert.match(add,/pie-chart.svg/);
+  assert.match(add,/add-circle.svg/);
 });

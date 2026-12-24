@@ -1,9 +1,9 @@
 import { sectionIds } from './catalog.js';
 import { commands, label, breadcrumb } from './navigation.js';
-import { groups, colors, visiblePins, favoriteName, favoriteSource, favoriteCommand, favoritePath, comboFavorites } from './preferences.js';
-import { join, img, action, tool, placeholderTool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
+import { groups, colors, visiblePins, favoriteName, favoriteCommand, favoritePath, importantIds, displayed } from './preferences.js';
+import { escapeText, join, img, action, tool, placeholderTool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
 
-const swatch = color => `<span class="swatch" style="background:${colors[color] || 'var(--surface)'}"></span>`;
+export const swatch = color => `<span class="swatch" style="background:${colors[color] || 'var(--surface)'}"></span>`;
 const caption = (name,sub) => `<span class="text">${name}<small>${sub}</small></span>`;
 const hint = text => `<p class="hint">${text}</p>`;
 export const menuPinsTitle='Настройка важных пунктов меню';
@@ -16,36 +16,31 @@ function cardContent(id,section) {
   if (!id) return cardText('Пункт не выбран','Подраздел');
   return cardText(label(id),section==='menu'?breadcrumb(id):commands[id].group);
 }
-function cardGroup(count,cards,viaFavorites,combined=false) {
+function cardGroup(count,cards,viaFavorites,layout) {
   const act=viaFavorites?'manageFavorites':'menuPins';
-  const hint=combined?'Закрепите пункты в избранном или добавьте их в настройке важных пунктов меню':viaFavorites
+  const hint=viaFavorites
     ? 'Закрепите нужные пункты в меню через «Избранное», чтобы они были под рукой'
     : 'Закрепите нужные пункты меню, чтобы они были под рукой';
   const control=tool('important-add',viaFavorites?'Добавить из избранного':'Настроить важные пункты',act);
-  return group('Важные'+control,`<div class="important ${count>4?'carousel':''}">${cards || action(combined?'manageFavorites':act,hint,'card pin-hint')}</div>`);
+  return group('Важные'+control,`<div class="important ${count>(layout==='four'?4:6)?'carousel':''}">${cards || action(act,hint,'card pin-hint')}</div>`);
 }
 
-export function menuImportant({pinned},section='menu',hidden=[]) {
-  const ids=pinned.filter(id=>{
+export function menuImportant(state,section='menu',hidden=[],layout='four') {
+  const ids=displayed(importantIds(state),layout).filter(id=>{
     const command=favoriteCommand(id);
-    return !hidden.includes(command) && (section==='menu'||commands[command]?.section===section);
+    return !hidden.includes(command) && (section==='menu'||(commands[command]?.section || id)===section);
   });
-  return cardGroup(ids.length,join(ids,id=>{
-    const subtitle=section==='menu'?favoriteSource(id):commands[favoriteCommand(id)].group;
-    return action('favorite:'+id,cardText(favoriteName(id),subtitle),'important-card favorite-card');
-  }),true);
+  return cardGroup(ids.length,join(ids,id=>action('favorite:'+id,
+    cardText(escapeText(favoriteName(id,state)),favoritePath(id)),'important-card favorite-card',
+    `style="background:${colors[state.cardColors[id]] || 'var(--surface)'}"`)),true,layout);
 }
 
 export function important(state,section) {
-  const list=visiblePins(state,section);
-  const combined=state.combined;
-  const ids=combined?comboFavorites(state,section):[];
-  const fromFavorites=join(ids,id=>action('favorite:'+id,
-    cardText(favoriteName(id),favoritePath(id)),'important-card favorite-card',
-    `style="background:${colors[combined.cardColors[id]] || 'var(--surface)'}"`));
-  const manual=join(list,({id,color})=>action('command:'+id,
-    cardContent(id,combined || list.length===1?'menu':section),'important-card',`style="background:${colors[color]}"`));
-  return cardGroup(list.length+ids.length,fromFavorites+manual,false,!!combined);
+  const menu=displayed(state.pins.menu,state.layout);
+  const list=visiblePins({...state,pins:{menu}},section);
+  const cards=join(list,({id,color})=>action('command:'+id,
+    cardContent(id,list.length===1?'menu':section),'important-card',`style="background:${colors[color]}"`));
+  return cardGroup(list.length,cards,false,state.layout);
 }
 
 export function sectionTitle(page) {
@@ -82,32 +77,14 @@ function visibilityRows(page) {
 
 function pinOptions(page,state,section) {
   const pins=state.pins.menu;
-  const locked=state.combined?.pinned.map(favoriteCommand) || [];
   return groups(section).map(group=>({
     name:group.name,
-    ids:group.ids.filter(id=>!locked.includes(id) && !state.hidden.includes(id) && (id===page.original || !pins.some(p=>p.id===id)))
+    ids:group.ids.filter(id=>!state.hidden.includes(id) && (id===page.original || !pins.some(p=>p.id===id)))
   }));
 }
 
 function availableSections(page,state) {
   return sectionIds.filter(section=>pinOptions(page,state,section).some(group=>group.ids.length));
-}
-
-function comboSettings(state,manual) {
-  const ids=comboFavorites(state);
-  const add=tool('important-add','Перейти в избранное','manageFavorites');
-  const rows=join(ids,id=>{
-    const name=favoriteName(id);
-    const color=action('favoriteColor:'+id,swatch(state.combined.cardColors[id])+caption(name,favoritePath(id)),
-      'row',`aria-label="Цвет карточки ${name}"`);
-    const unpin=action('favoritePin:'+id,img('pin','small'),'tool',
-      `aria-label="Открепить ${name}"`);
-    return `<div class="favorite-setting">${color}${unpin}</div>`;
-  });
-  const help=ids.length?'Нажмите на пункт, чтобы выбрать цвет. Булавка снимает закрепление и оставляет пункт в избранном.'
-    :'Нажмите «+» и закрепите пункт в избранном.';
-  return group('Из избранного'+add,rows+hint(help))+rule+
-    group('Добавленные вручную',manual || hint('Нажмите «Добавить», чтобы закрепить пункт без добавления в избранное.'));
 }
 
 export function sectionBody(page,state) {
@@ -125,8 +102,8 @@ export function sectionBody(page,state) {
   }
   const list=visiblePins(state,'menu');
   const sorting=key==='pinOrder';
-  const heading=sorting?'<h2>'+(state.combined?'Порядок пунктов, добавленных вручную':'Укажите порядок отображения закрепленных пунктов')+'</h2>':intro;
-  if (!list.length && !state.combined) return heading;
+  const heading=sorting?'<h2>'+('Укажите порядок отображения закрепленных пунктов')+'</h2>':intro;
+  if (!list.length) return heading;
   const items=sorting?page.draft:list.map(pin=>pin.id);
   const rows=join(items,id=>{
     const pin=list.find(item=>item.id===id);
@@ -134,7 +111,6 @@ export function sectionBody(page,state) {
     if (!sorting) return action('pinEdit:'+id,content+img('edit-pin','small'),'row');
     return `<div class="option" data-item="${id}">${content}${gripButton(id,label(id))}</div>`;
   });
-  if (state.combined && !sorting) return comboSettings(state,rows);
   return heading+'<div>'+rows+'</div>';
 }
 
