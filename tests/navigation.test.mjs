@@ -1,6 +1,6 @@
 import { groups, loadPreferences, savePreferences, addFavorite, hasFavorite, visiblePins, reorderFavorites, toggleFavorite, changeFavoritePin, removeFavorite, colors, importantIds, atLimit, favoriteName, favoritePath, favoriteOrder } from '../preferences.js';
 import { createSession, panelRows, rememberQuery, rememberVisit, tallPanel } from '../panels.js';
-import { important, menuImportant, sectionSheet } from '../section-ui.js';
+import { important, menuImportant, pickerContent, sectionSheet } from '../section-ui.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, sectionIds, standard } from '../catalog.js';
@@ -301,7 +301,7 @@ test('Общая настройка предлагает шесть раздел
 
 test('Общие карточки различают одноименные команды, сохраняют цвет и учитывают скрытие', () => {
   const state=loadPreferences();
-  assert.match(important(state,'menu'),/menuPins/);
+  assert.match(important(state,'menu'),/newPin/);
   state.pins.menu=[{id:'item-main-0-9',color:'Синий'},{id:'item-time-0-0',color:'Желтый'}];
   const cards=important(state,'menu');
   assert.match(cards,/command:item-main-0-9.*#e5f2ff.*Главное/);
@@ -321,10 +321,10 @@ test('Общие карточки различают одноименные ко
 test('Пустые карточки ведут сразу к закреплению нужного уровня', () => {
   const state=loadPreferences();
   for (const section of sectionIds) {
-    assert.match(important(state,section),/data-act="menuPins" class="card pin-hint"/);
+    assert.match(important(state,section),/data-act="newPin" class="card pin-hint"/);
     assert.doesNotMatch(important(state,section),/sectionSettings/);
   }
-  assert.match(important(state,'menu'),/data-act="menuPins" class="card pin-hint"/);
+  assert.match(important(state,'menu'),/data-act="newPin" class="card pin-hint"/);
   assert.match(menuImportant(state.menuFavorites),/data-act="manageFavorites" class="card pin-hint"/);
 });
 
@@ -451,4 +451,38 @@ test('Глобальный поиск и выбор избранного исп�
   assert.doesNotMatch(add,/check-on|role="checkbox"/);
   assert.match(add,/pie-chart.svg/);
   assert.match(add,/add-circle.svg/);
+});
+
+test('Во всех шести шторках можно выбрать конкретную одноименную команду из другого раздела',()=>{
+  const state=loadPreferences();
+  for (const key of ['pick','groups','items','pinSections','pinGroups','pinItems']) {
+    const pins=key.startsWith('pin');
+    const layer={key,q:'мои отчёты',section:'docs',index:1};
+    const page={key:pins?'pinEdit':'add'};
+    const html=sectionSheet(layer,page,state);
+    assert.match(html,/type="search"/);
+    assert.match(html,/Главное \/ Главное/);
+    assert.match(html,/Учет времени \/ Учет времени/);
+    assert.match(html,new RegExp((pins?'pinChoose':'pickCommand')+':item-time-0-0'));
+    assert.equal(html.match(/<mark>/g).length,2);
+    assert.match(pickerContent({...layer,q:'нет такой команды'},page,state),/Ничего не найдено/);
+  }
+});
+
+test('Поиск учитывает занятые позиции и оставляет текущую команду при редактировании',()=>{
+  const state=loadPreferences(), id='item-time-0-0';
+  const layer={key:'pick',q:'отчет'};
+  assert.doesNotMatch(pickerContent(layer,{},state,[{id}]),/pickCommand:item-time-0-0/);
+  assert.match(pickerContent(layer,{original:id},state,[{id}]),/pickCommand:item-time-0-0/);
+  state.hidden.push(id);
+  assert.doesNotMatch(pickerContent({key:'pinGroups',q:'отчет'},{},state),/pinChoose:item-time-0-0/);
+});
+
+test('Управление всеми карточками доступно и из пустого раздела после первого сохранения',()=>{
+  const state=loadPreferences();
+  assert.equal(state.swipePin,false);
+  assert.doesNotMatch(important(state,'main'),/menuPins/);
+  state.pins.menu.push({id:'item-time-0-0',color:'Синий'});
+  assert.match(important(state,'main'),/newPin.*menuPins/);
+  assert.doesNotMatch(menuImportant(state.menuFavorites),/newPin|menuPins/);
 });

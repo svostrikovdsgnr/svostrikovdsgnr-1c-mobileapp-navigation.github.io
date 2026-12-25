@@ -579,7 +579,7 @@ section:has(.important) + section { margin-top: 16px; }
 
 /* Подсказка и переход к настройке важных пунктов */
 section:has(.important) h2 { position: relative; }
-section:has(.important) h2 .tool { position: absolute; right: -10px; top: -6px; }
+.card-tools { position: absolute; right: -10px; top: -6px; display: flex; }
 .pin-hint {
   grid-column: 1 / -1;
   width: 100%;
@@ -730,4 +730,15 @@ nav:not(.preview) { -webkit-touch-callout: none; touch-action: manipulation; }
 
 .swipe-content button:disabled { pointer-events: none; }
 .swipe.swiping .swipe-content { transition: none; }
-.swipe.revealed,.swipe:has(.swipe-actions button:focus-visible) { --shift: calc(-1 * var(--distance)); }
+.swipe.revealed,.swipe:has(.trailing button:focus-visible) { --shift: calc(-1 * var(--distance)); }
+
+.swipe-actions.leading { inset: 0 auto 0 0; border-radius: 16px 0 0 16px; }
+.swipe-actions.leading button { display: grid; place-items: center; }
+.swipe.show-pin,.swipe:has(.leading button:focus-visible) { --shift: var(--distance); }
+.sheet.service [data-act="toggleSwipePin"] { padding-left: 32px; }
+.chooser > header { padding-block: 16px 6px; }
+.chooser .searchbar { margin: 0 16px 18px; }
+.chooser.expanded { height: calc(100% - 12px); max-height: calc(100% - 12px); }
+.chooser.expanded .sheet-body { flex: 1; }
+.chooser .text { white-space: normal; }
+.chooser small { white-space: normal; }

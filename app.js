@@ -1,15 +1,15 @@
 import { createSession, rememberQuery, rememberVisit, tallPanel, panelRows, sectionResults,
   accountPanel, discussionPanel, confirmClear, commandIcon } from './panels.js';
 import { escapeText, searchBar, highlight, join, img, action, tool, placeholderTool, close, back, rule, text, card, header, row, group, primary, picker, empty, gripButton } from './ui.js';
-import { sections, sectionIds, titles, standard, defaults, tiles } from './catalog.js';
+import { sections, titles, standard, defaults, tiles } from './catalog.js';
 import { searchIcons, iconChoices } from './palette.js';
-import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, move, label, commands, commandId, remainingSections,
+import { loadSettings, saveSettings, toggle, toggleMore, tabOrder, editCustom, move, label, commands, remainingSections,
   overflow, matchingCommands, breadcrumb, contains, matches, allowed } from './navigation.js';
 
 import { loadPreferences, savePreferences, visiblePins, groups, favoriteName, objects, colors, changeFavoritePin, removeFavorite, atLimit, importantIds, addFavorite, favoriteOrder,
   toggleFavorite, reorderFavorites } from './preferences.js';
 import { swatch, important, menuImportant, menuPinsTitle, sectionTitle, sectionBody, sectionHeader, sectionFooter,
-  sectionSheet, deleteDialog } from './section-ui.js';
+  sectionSheet, pickerContent, isCommandPicker, deleteDialog } from './section-ui.js';
 
 let session=createSession();
 const panels=['search','history','alert'];
@@ -69,8 +69,11 @@ function selectWindow(index,remove) {
   render();
 }
 
-function swipeRow(content,actions,wide=false) {
-  return `<div class="swipe${wide?' wide-actions':''}"><div class="swipe-actions">${actions}</div>
+function swipeRow(content,actions,wide=false,leading='') {
+  if (!actions && !leading) return content;
+  const left=leading?`<div class="swipe-actions leading">${leading}</div>`:'';
+  const right=actions?`<div class="swipe-actions trailing">${actions}</div>`:'';
+  return `<div class="swipe${wide?' wide-actions':''}">${left}${right}
     <div class="swipe-content">${content}</div></div>`;
 }
 function customSwipe(content,id) {
@@ -81,11 +84,14 @@ function favoriteRows(layer) {
   const rows=join(favoriteOrder(state).filter(id=>contains(favoriteTitle(id),layer.q)), id=>{
     const pinned=state.pinned.includes(id);
     const name=escapeText(favoriteTitle(id)).replaceAll('"','&quot;');
-    const pin=action('favoritePin:'+id,img(pinned?'pin':'pin-tilt','small'),'pin-tool',
-      `aria-label="${pinned?'Открепить':'Закрепить'} ${name}" aria-pressed="${pinned}"`);
+    const attrs=`aria-label="${pinned?'Открепить':'Закрепить'} ${name}" aria-pressed="${pinned}"`;
+    const glyph=img(pinned?'pinned':'pin-tilt','small');
+    const pin=preferences.swipePin?`<span class="pin-tool" role="img" aria-label="${pinned?'Закреплено':'Не закреплено'}">${glyph}</span>`
+      :action('favoritePin:'+id,glyph,'pin-tool',attrs);
+    const leading=preferences.swipePin?action('favoritePin:'+id,img(pinned?'swipe-unpin':'swipe-pin'),'',attrs):'';
     const status=byFavorites() && pinned ? (state.excluded.includes(id)?img('no-color','small'):swatch(state.cardColors[id])):'';
     const item=`<div class="option" data-item="${id}">${pin}${row('favorite:'+id,highlight(favoriteTitle(id),layer.q))}${layer.sorting?gripButton(id,name):status}</div>`;
-    return byFavorites() && !layer.sorting ? swipeRow(item,action('favoriteMore:'+id,'Еще')):item;
+    return layer.sorting?item:swipeRow(item,byFavorites()?action('favoriteMore:'+id,'Еще'):'',false,leading);
   });
   return rows || empty;
 }
@@ -100,7 +106,7 @@ function favoriteActions({id}) {
   return header('Еще')+row('findFavorite','Искать везде «'+escapeText(favoriteTitle(id))+'»')+rule+
     moveButton('up','Переместить вверх',pos===0)+moveButton('down','Переместить вниз',pos===list.length-1)+rule+
     (included?action('favoriteColor',swatch(state.cardColors[id])+text('Изменить цвет'),'row'):'')+
-    row('favoriteCard',included?'Убрать из «Важные»':'Добавить в «Важные»',included?'no-color':'add-circle')+rule+
+    (pinned?row('favoriteCard',included?'Убрать из «Важные»':'Добавить в «Важные»',included?'no-color':'add-circle')+rule:'')+
     row('renameFavorite','Изменить представление','custom-edit')+row('removeFavorite','Удалить из избранного','remove-favorite');
 }
 function renameDialog() {
@@ -345,17 +351,10 @@ function sheetContent(layer) {
       row('list:Справка','Справка','help') + rule +
       row('list:О программе','О программе','info') + rule +
       row('list:Войти на другом устройстве','Войти на другом устройстве','exit')+rule+
-      row('importantOptions','Настройки группы «Важные»',null,true);
+      row('importantOptions','Настройки группы «Важные»',null,true)+
+      switchRow('toggleSwipePin','Закреплять свайпом в Избранном',preferences.swipePin);
     case 'people': return discussionPanel(layer.direct);
     case 'profile': return accountPanel(session);
-    case 'pick': return heading('Выберите раздел меню',true) +
-      join(sectionIds,id=>row('pickSection:'+id,label(id),id,true));
-    case 'groups': return heading(label(layer.section)) +
-      join(Object.keys(sections[layer.section]), (title,index)=>row('pickGroup:'+index,title,null,true));
-    case 'items': {
-      const [title,names]=Object.entries(sections[layer.section])[layer.index];
-      return heading(title) + join(names,(name,i)=>row('pickCommand:'+commandId(layer.section,layer.index,i),name));
-    }
     case 'position': return heading('Переместить пункт',true) +
       join(sortable().draft,(_,i)=>row('position:'+i,'На позицию '+(i+1)));
     default: return sectionSheet(layer,current(),preferences);
@@ -391,6 +390,9 @@ function overlay(layer) {
       <div class="sheet-body">${sectionMenu(true,layer.q) || empty}</div>${tabs('menu')}</div></div>`;
   }
   if (layer.key==='icons') return iconSheet(layer);
+  if (isCommandPicker(layer.key)) return `<div class="shade"><div role="dialog" aria-modal="true"
+      class="sheet chooser ${layer.key} ${layer.expanded?'expanded':''}">
+    ${sectionSheet(layer,current(),preferences,settings.custom)}</div></div>`;
   if (layer.key==='confirm') {
     return `<div class="shade center"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="Применение изменений">
       <h2>Применение изменений</h2><p>Для применения нового варианта нижнего меню требуется выполнить перезапуск</p>
@@ -702,8 +704,13 @@ function dispatch(act) {
     case 'favoriteSort':
       top().sorting=!top().sorting;
       return render();
+    case 'newPin':
     case 'menuPins':
       if (byFavorites()) return;
+      if (type==='newPin' || !preferences.pins.menu.length) {
+        if (atLimit(preferences.layout,preferences.pins.menu.length)) return limitMessage();
+        return push({key:'pinEdit',section:'menu',returnTo:layers});
+      }
       return push({key:'pins',section:'menu',returnTo:layers});
     case 'sectionSettings': return show('sectionSettings');
     case 'section':
@@ -764,7 +771,8 @@ function dispatch(act) {
     }
     case 'demo': return flash('В прототипе доступна только навигация');
     case 'importantOptions': case 'orderOptions': case 'deleteCustom': return show(type);
-    case 'toggleIcons': case 'toggleSplit': case 'layout': {
+    case 'toggleSwipePin': case 'toggleIcons': case 'toggleSplit': case 'layout': {
+      if (type==='toggleSwipePin') preferences.swipePin=!preferences.swipePin;
       if (type==='toggleIcons') preferences.searchIcons=!preferences.searchIcons;
       if (type==='toggleSplit') preferences.split=!preferences.split;
       if (type==='layout') {
@@ -820,7 +828,7 @@ function dispatch(act) {
       page.scroll=0;
       return render(true);
     case 'clear':
-      if (['star','search','history','menu','icons'].includes(top()?.key)) {
+      if (isCommandPicker(top()?.key) || ['star','search','history','menu','icons'].includes(top()?.key)) {
         top().scroll=0;
         top().q='';
         return render(true);
@@ -885,7 +893,7 @@ app.addEventListener('change',event=>{
 });
 app.addEventListener('focusin',event=>{
   if (event.target.matches('.icons input')) return setExpanded(true);
-  if (!event.target.matches('.sheet.menu input') || top().expanded) return;
+  if (!event.target.matches('.sheet.menu input,.chooser input') || top().expanded) return;
   const sheet=event.target.closest('.sheet');
   const height=sheet.offsetHeight;
   top().expanded=true;
@@ -907,7 +915,8 @@ app.addEventListener('input',event=>{
     const layer=top();
     layer.q=event.target.value;
     const sheet=app.querySelector('.sheet-body');
-    if (layer.key==='menu') sheet.innerHTML=sectionMenu(true,layer.q) || empty;
+    if (isCommandPicker(layer.key)) sheet.innerHTML=pickerContent(layer,page,preferences,settings.custom);
+    else if (layer.key==='menu') sheet.innerHTML=sectionMenu(true,layer.q) || empty;
     else if (layer.key==='icons') sheet.innerHTML=iconButtons(layer);
     else sheet.innerHTML=layer.key==='star'?favoriteRows(layer):panelRows(layer,session,preferences.hidden,favoriteState());
     sheet.scrollTop=layer.scroll=0;
@@ -949,8 +958,9 @@ function cancelHold() {
   clearTimeout(hold?.timer);
   hold=null;
 }
-function reveal(element,open) {
-  element.classList.toggle('revealed',open);
+function reveal(element,side) {
+  element.classList.toggle('revealed',!!side);
+  element.classList.toggle('show-pin',side===1);
   element.style.removeProperty('--shift');
 }
 app.addEventListener('contextmenu',event=>{
@@ -959,7 +969,7 @@ app.addEventListener('contextmenu',event=>{
 app.addEventListener('pointerdown',event=>{
   cancelHold();
   if (!event.isPrimary || event.button!==0) return;
-  const row=event.target.closest('.swipe');
+  const row=event.target.closest('.swipe') || event.target.closest('.star .option');
   const open=app.querySelector('.swipe.revealed');
   if (open && (open!==row || event.target.closest(".grip"))) reveal(open,false);
   const nav=event.target.closest('nav:not(.preview)');
@@ -972,7 +982,10 @@ app.addEventListener('pointerdown',event=>{
       show('quick');
     },520)};
   } else if (row && !event.target.closest('.swipe-actions,.grip')) {
-    swipe={...start,row,wasOpen:row===open,width:row.querySelector('.swipe-actions').offsetWidth};
+    const left=row.querySelector('.leading')?.offsetWidth || 0;
+    const right=row.querySelector('.trailing')?.offsetWidth || 0;
+    const side=row!==open?0:row.classList.contains('show-pin')?1:-1;
+    swipe={...start,row,side,left,right};
   }
 });
 app.addEventListener('pointermove',event=>{
@@ -988,17 +1001,24 @@ app.addEventListener('pointermove',event=>{
     drag=null;
     sheetTouch=null;
   }
-  swipe.row.style.setProperty('--shift',Math.min(0,Math.max(-swipe.width,dx-(swipe.wasOpen?swipe.width:0)))+'px');
+  swipe.row.style.setProperty('--shift',Math.min(swipe.left,Math.max(-swipe.right,dx+swipe.side*(swipe.side>0?swipe.left:swipe.right)))+'px');
 });
 function finishGesture(event) {
   cancelHold();
   if (event.pointerId!==swipe?.id) return;
-  const {row,wasOpen,x,moving}=swipe;
+  const {row,side,left,right,x,moving}=swipe;
   swipe=null;
-  if (!moving && !wasOpen) return;
+  if (!moving && !side) return;
   row.classList.remove('swiping');
   const dx=event.clientX-x;
-  reveal(row,event.type==='pointercancel'?wasOpen:moving && (wasOpen?dx<28:dx< -28));
+  let next=0;
+  if (event.type==='pointercancel') next=side;
+  else if (moving) {
+    if (side) next=dx*side< -28?0:side;
+    else if (dx>28 && left) next=1;
+    else if (dx< -28 && right) next=-1;
+  }
+  reveal(row,next);
   ignoreClick=true;
 }
 app.addEventListener('pointerup',finishGesture);
@@ -1008,7 +1028,7 @@ let ignoreClick=false;
 app.addEventListener('click',event=>{
   if (ignoreClick && event.detail) return;
   if (event.target.matches('.shade')) return dismissSheet();
-  if (event.target.matches('.sheet.menu .search-field')) event.target.querySelector('input').focus();
+  if (event.target.matches('.sheet.menu .search-field,.chooser .search-field')) event.target.querySelector('input').focus();
   const btn=event.target.closest('button[data-act]');
   if (btn && !btn.disabled) dispatch(btn.dataset.act);
 });

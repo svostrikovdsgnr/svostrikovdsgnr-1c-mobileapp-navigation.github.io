@@ -1,7 +1,8 @@
 // Область кэша ограничена этим проектом на GitHub Pages.
 const prefix = 'navigation-' + self.registration.scope + '-';
-const version = prefix + 'v12';
+const version = prefix + 'v13';
 const shell = [
+  './assets/pinned.svg','./assets/swipe-pin.svg','./assets/swipe-unpin.svg',
   './assets/remove-favorite.svg','./assets/move-up.svg','./assets/move-down.svg','./assets/no-color.svg',
   './assets/pie-chart.svg','./assets/color-selected.svg','./assets/search-other.svg',
   './', './index.html', './app.css', './app.js', './catalog.js', './navigation.js', './palette.js',

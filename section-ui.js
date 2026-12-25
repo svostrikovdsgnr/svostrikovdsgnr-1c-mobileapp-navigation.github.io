@@ -1,7 +1,7 @@
 import { sectionIds } from './catalog.js';
-import { commands, label, breadcrumb } from './navigation.js';
+import { commands, label, breadcrumb, contains } from './navigation.js';
 import { groups, colors, visiblePins, favoriteName, favoriteCommand, favoritePath, importantIds, displayed } from './preferences.js';
-import { escapeText, join, img, action, tool, placeholderTool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
+import { searchBar, highlight, empty, escapeText, join, img, action, tool, placeholderTool, close, back, rule, text, header, row, group, primary, picker, arrow, gripButton } from './ui.js';
 
 export const swatch = color => `<span class="swatch" style="background:${colors[color] || 'var(--surface)'}"></span>`;
 const caption = (name,sub) => `<span class="text">${name}<small>${sub}</small></span>`;
@@ -16,13 +16,14 @@ function cardContent(id,section) {
   if (!id) return cardText('Пункт не выбран','Подраздел');
   return cardText(label(id),section==='menu'?breadcrumb(id):commands[id].group);
 }
-function cardGroup(count,cards,viaFavorites,layout) {
-  const act=viaFavorites?'manageFavorites':'menuPins';
+function cardGroup(count,cards,viaFavorites,layout,hasPins=false) {
+  const act=viaFavorites?'manageFavorites':'newPin';
   const hint=viaFavorites
     ? 'Закрепите нужные пункты в меню через «Избранное», чтобы они были под рукой'
     : 'Закрепите нужные пункты меню, чтобы они были под рукой';
-  const control=tool('important-add',viaFavorites?'Добавить из избранного':'Настроить важные пункты',act);
-  return group('Важные'+control,`<div class="important ${count>(layout==='four'?4:6)?'carousel':''}">${cards || action(act,hint,'card pin-hint')}</div>`);
+  const control=tool('important-add',viaFavorites?'Добавить из избранного':'Новое закрепление',act)+
+    (hasPins?tool('gear','Настройка закрепления','menuPins'):'');
+  return group('Важные<span class="card-tools">'+control+'</span>',`<div class="important ${count>(layout==='four'?4:6)?'carousel':''}">${cards || action(act,hint,'card pin-hint')}</div>`);
 }
 
 export function menuImportant(state,section='menu',hidden=[],layout='four') {
@@ -40,7 +41,7 @@ export function important(state,section) {
   const list=visiblePins({...state,pins:{menu}},section);
   const cards=join(list,({id,color})=>action('command:'+id,
     cardContent(id,list.length===1?'menu':section),'important-card',`style="background:${colors[color]}"`));
-  return cardGroup(list.length,cards,false,state.layout);
+  return cardGroup(list.length,cards,false,state.layout,state.pins.menu.length>0);
 }
 
 export function sectionTitle(page) {
@@ -132,21 +133,44 @@ export function sectionFooter(page,state) {
   }
 }
 
-export function sectionSheet(layer,page,state) {
+const commandPickers=['pick','groups','items','pinSections','pinGroups','pinItems'];
+export const isCommandPicker=key=>commandPickers.includes(key);
+
+// На каждом уровне поиск обращается ко всему каталогу допустимых команд.
+export function pickerContent(layer,page,state,custom=[]) {
+  const {key,section,index}=layer;
+  const pins=key.startsWith('pin');
+  const branch=id=>pins?pinOptions(page,state,id):groups(id);
+  const select=pins?'pinChoose:':'pickCommand:';
+  const q=layer.q?.trim();
+  if (q) {
+    const used=new Set(custom.map(item=>item.id).filter(id=>id!==page.original));
+    const matches=join(sectionIds,id=>{
+      const items=branch(id).flatMap(group=>group.ids).filter(item=>!used.has(item) &&
+        (contains(label(item),q)||contains(breadcrumb(item),q)));
+      return join(items,item=>action(select+item,img(id,'small')+
+        text(highlight(label(item),q)+'<small>'+highlight(breadcrumb(item),q)+'</small>'),'row detail result'));
+    });
+    return matches || empty;
+  }
+  if (!section) return join(pins?availableSections(page,state):sectionIds,
+    id=>row((pins?'pinGroups:':'pickSection:')+id,label(id),id,true));
+  const list=branch(section);
+  if (index===undefined) return join(list,({name,ids},i)=>
+    ids.length?row((pins?'pinItems:':'pickGroup:')+i,name,null,true):'');
+  return join(list[index].ids,id=>row(select+id,label(id)));
+}
+
+export function sectionSheet(layer,page,state,custom=[]) {
+  if (isCommandPicker(layer.key)) {
+    const {section,index}=layer;
+    const title=!section?'Выберите раздел меню':index===undefined?label(section):groups(section)[index].name;
+    return header(title,section?back():close())+searchBar('Поиск')+
+      '<div class="sheet-body">'+pickerContent(layer,page,state,custom)+'</div>';
+  }
   switch(layer.key) {
     case 'sectionSettings': return header('Настройка раздела',back())+
       row('section:visibility','Настройка скрытия элементов списка','eye');
-    case 'pinSections': return header('Выберите раздел меню')+
-      join(availableSections(page,state),id=>row('pinGroups:'+id,label(id),id,true));
-    case 'pinGroups': {
-      const heading=header(label(layer.section),back());
-      return heading+join(pinOptions(page,state,layer.section),({name,ids},i)=>
-        ids.length?row('pinItems:'+i,name,null,true):'');
-    }
-    case 'pinItems': {
-      const {name,ids}=pinOptions(page,state,layer.section)[layer.index];
-      return header(name,back())+join(ids,id=>row('pinChoose:'+id,label(id)));
-    }
     case 'pinColors': return header('Цвет фона карточки')+
       join(Object.keys(colors),color=>action('pinColor:'+color,swatch(color)+text(color),'row'));
   }

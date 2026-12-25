@@ -144,7 +144,7 @@ export function loadPreferences() {
   const pins=readPins(saved?.pins?.menu);
   const layout=['four','six','limit'].includes(saved?.layout)?saved.layout:'four';
   const menuFavorites=readMenuFavorites(saved?.menuFavorites);
-  const state={hidden,pins,layout,split:saved?.split!==false,searchIcons:saved?.searchIcons!==false,
+  const state={hidden,pins,layout,swipePin:saved?.swipePin===true,split:saved?.split!==false,searchIcons:saved?.searchIcons!==false,
     ...readFavorites(saved,['reports','email','task']),menuFavorites};
   // Сохраняем выданные при обновлении цвета до первого изменения пользователем.
   if (menuFavorites.pinned.some(id=>!saved?.menuFavorites?.cardColors?.[id])) savePreferences(state);
